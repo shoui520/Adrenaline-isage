@@ -167,6 +167,7 @@ extern BootInfo boot_info;
 
 int sceKernelIsPSVitaTV();
 int kuCtrlPeekBufferPositive(int port, SceCtrlData *pad_data, int count);
+int kuSetPspemuDirectSharpScale(int enabled);
 uint32_t adrStopBlanking(void);
 
 void lockPower();

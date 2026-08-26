@@ -118,6 +118,8 @@ static char *autoloadstate_options[] = {
 	"State 24", "State 25", "State 26", "State 27", "State 28", "State 29", "State 30", "State 31"
 };
 
+#define GRAPHICS_FILTER_SHARP_BILINEAR_SIMPLE 5
+
 static MenuEntry main_entries[] = {
 	{ "Enter Standby Mode",        MENU_ENTRY_TYPE_CALLBACK, 0, EnterStandbyMode, NULL, NULL, 0 },
 	{ "Open Official Settings",    MENU_ENTRY_TYPE_CALLBACK, 0, OpenOfficialSettings, NULL, NULL, 0 },
@@ -781,9 +783,26 @@ int AdrenalineDraw(SceSize args, void *argp) {
 
 	setBooterTabEntries();
 
+	int direct_sharp_scale_requested = -1;
+	int direct_sharp_scale_active = 0;
+	int is_vita_tv = sceKernelIsPSVitaTV();
+
 	while (1) {
 		int draw_native = *(uint32_t *)CONVERT_ADDRESS(DRAW_NATIVE);
 		SceAdrenaline *adrenaline = (SceAdrenaline *)CONVERT_ADDRESS(ADRENALINE_ADDRESS);
+
+		int request_direct_sharp_scale =
+			!is_vita_tv && !adrenaline->pops_mode && !draw_native &&
+			config.graphics_filtering == GRAPHICS_FILTER_SHARP_BILINEAR_SIMPLE &&
+			config.no_smooth_graphics != 0 && config.flux_mode == FLUX_MODE_OFF &&
+			config.psp_screen_scale_x == 2.0f &&
+			config.psp_screen_scale_y == 2.0f;
+
+		if (request_direct_sharp_scale != direct_sharp_scale_requested) {
+			int res = kuSetPspemuDirectSharpScale(request_direct_sharp_scale);
+			direct_sharp_scale_requested = request_direct_sharp_scale;
+			direct_sharp_scale_active = request_direct_sharp_scale && res >= 0;
+		}
 
 		// pause/unpause pops once after switching from psp to pops mode
 		// this pause/unpause fixes slowdown in PS1 games that used to require manually entering/exiting menu
@@ -875,10 +894,16 @@ int AdrenalineDraw(SceSize args, void *argp) {
 		}
 
 		// Do not draw if dialog is running
-		if (sceCommonDialogIsRunning() || (config.graphics_filtering == 0 && menu_open == 0 && draw_native == 0)) {
+		if (sceCommonDialogIsRunning() ||
+			((config.graphics_filtering == FILTER_ORIGINAL || direct_sharp_scale_active) &&
+			menu_open == 0 && draw_native == 0)) {
 			sceDisplayWaitVblankStart();
 
 			continue;
+		}
+
+		if (request_direct_sharp_scale && !direct_sharp_scale_active) {
+			sceGxmDisplayQueueFinish();
 		}
 
 		// Draw display
@@ -894,7 +919,7 @@ int AdrenalineDraw(SceSize args, void *argp) {
 			shader = advanced_aa_shader;
 		} else if (config.graphics_filtering == 4) {
 			shader = lcd3x_shader;
-		} else if (config.graphics_filtering == 5) {
+		} else if (config.graphics_filtering == GRAPHICS_FILTER_SHARP_BILINEAR_SIMPLE) {
 			shader = sharp_simple_shader;
 		} else if (config.graphics_filtering == 6) {
 			shader = scale2x_shader;
