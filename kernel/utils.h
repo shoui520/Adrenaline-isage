@@ -29,5 +29,6 @@
 void debug_printf(char *msg);
 int ReadFile(char *file, void *buf, int size);
 int WriteFile(char *file, void *buf, int size);
+int CheckFile(char *file);
 
 #endif

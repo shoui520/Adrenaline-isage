@@ -61,6 +61,7 @@ extern Pad hold_count, hold2_count;
 int debugPrintf(char *text, ...);
 int ReadFile(char *file, void *buf, int size);
 int WriteFile(char *file, void *buf, int size);
+int CheckFile(char *file);
 
 void readPad();
 int doubleClick(uint32_t buttons, uint64_t max_time);

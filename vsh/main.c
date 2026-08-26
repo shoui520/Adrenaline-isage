@@ -47,8 +47,29 @@ static int sceLsdbGetTypePatched(void *a1) {
 
 	if (val == 1) { // type normal
 		char *name = sceLsdbGetName(a1);
-		if (name && sceClibStrcmp(name, ADRENALINE_TITLEID) == 0) {
-			return 2; // type pspemu
+		if (name) {
+			char boot_inf[64];
+			char boot_bin[64];
+			BootInfo boot_info;
+
+			sceClibSnprintf(boot_inf, sizeof(boot_inf), "ux0:app/%s/data/boot.inf", name);
+			sceClibSnprintf(boot_bin, sizeof(boot_bin), "ux0:app/%s/data/boot.bin", name);
+
+			sceClibMemset(&boot_info, 0, sizeof(boot_info));
+			SceUID fd = sceIoOpen(boot_bin, SCE_O_RDONLY, 0);
+			int read = fd;
+			if (fd >= 0) {
+				read = sceIoRead(fd, &boot_info, sizeof(boot_info));
+				sceIoClose(fd);
+			}
+
+			SceIoStat stat;
+			sceClibMemset(&stat, 0, sizeof(stat));
+			if (sceClibStrncmp(name, ADRENALINE_TITLEID, 6) == 0 ||
+				(read >= 0 && boot_info.magic == ADRBUBBLE_BOOT_INFO_MAGIC) ||
+				sceIoGetstat(boot_inf, &stat) >= 0) {
+				return 2; // type pspemu
+			}
 		}
 	}
 

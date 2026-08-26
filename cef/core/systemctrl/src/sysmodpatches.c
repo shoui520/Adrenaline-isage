@@ -245,7 +245,9 @@ int sctrlHENApplyMemory(u32 p2) {
 
 void sctrlHENSetSpeed(int cpu, int bus) {
 	int k1 = pspSdkSetK1(0);
-	if (cpu == 20 || cpu == 75 || cpu == 100 || cpu == 133 || cpu == 333 || cpu == 300 || cpu == 266 || cpu == 222) {
+	if (cpu == 20 || cpu == 50 || cpu == 75 || cpu == 100 || cpu == 111 || cpu == 122 ||
+		cpu == 133 || cpu == 166 || cpu == 200 || cpu == 222 || cpu == 266 || cpu == 288 ||
+		cpu == 300 || cpu == 333) {
 		_scePowerSetClockFrequency_k = (void *)FindPowerFunction(0x737486F2);
 		_scePowerSetClockFrequency_k(cpu, cpu, bus);
 

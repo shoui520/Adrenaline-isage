@@ -32,12 +32,14 @@
 
 #define FLASH0_FILE(path, name) { path, (void *)&_binary_flash0_##name##_start, (int)&_binary_flash0_##name##_size }
 
+INCLUDE_EXTERN_RESOURCE(kd_booter_prx);
 INCLUDE_EXTERN_RESOURCE(kd_galaxy_prx);
 INCLUDE_EXTERN_RESOURCE(kd_inferno_prx);
 INCLUDE_EXTERN_RESOURCE(kd_kermit_idstorage_prx);
 INCLUDE_EXTERN_RESOURCE(kd_libpsardumper_prx);
 INCLUDE_EXTERN_RESOURCE(kd_march33_prx);
 INCLUDE_EXTERN_RESOURCE(kd_minimal_edition_prx);
+INCLUDE_EXTERN_RESOURCE(kd_pspbtbnf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_pspbtjnf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_pspbtknf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_pspbtlnf_bin);
@@ -60,12 +62,14 @@ typedef struct {
 } ScePspemuFlash0Package;
 
 static ScePspemuFlash0Package custom_package[] = {
+	FLASH0_FILE("/kd/booter.prx",          kd_booter_prx),
 	FLASH0_FILE("/kd/galaxy.prx",           kd_galaxy_prx),
 	FLASH0_FILE("/kd/inferno.prx",          kd_inferno_prx),
 	FLASH0_FILE("/kd/kermit_idstorage.prx", kd_kermit_idstorage_prx),
 	FLASH0_FILE("/kd/libpsardumper.prx",    kd_libpsardumper_prx),
 	FLASH0_FILE("/kd/march33.prx",          kd_march33_prx),
 	FLASH0_FILE("/kd/minimal_edition.prx",  kd_minimal_edition_prx),
+	FLASH0_FILE("/kd/pspbtbnf.bin",         kd_pspbtbnf_bin),
 	FLASH0_FILE("/kd/pspbtjnf.bin",         kd_pspbtjnf_bin),
 	FLASH0_FILE("/kd/pspbtknf.bin",         kd_pspbtknf_bin),
 	FLASH0_FILE("/kd/pspbtlnf.bin",         kd_pspbtlnf_bin),

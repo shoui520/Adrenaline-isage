@@ -46,7 +46,9 @@
 AdrenalineStateEntry *states;
 
 static int option_sel =  0;
-static int rel_pos = 0, base_pos = 0;
+static int rel_pos = 0;
+int base_pos = 0;
+int load_state = 0;
 
 int open_options = 0;
 
@@ -445,4 +447,23 @@ void ctrlStates() {
 			}
 		}
 	}
+}
+
+int stateExists(int num) {
+	char path[128];
+	makeSaveStatePath(path, num);
+
+	SceIoStat stat;
+	memset(&stat, 0, sizeof(stat));
+	return sceIoGetstat(path, &stat);
+}
+
+void autoLoadState(int num) {
+	if (load_state || stateExists(num) < 0) {
+		return;
+	}
+
+	load_state = 1;
+	loadState(num);
+	base_pos = num;
 }

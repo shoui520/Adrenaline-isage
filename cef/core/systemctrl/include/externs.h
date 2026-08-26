@@ -26,6 +26,8 @@
 #include <rebootexconfig.h>
 #include <systemctrl_adrenaline.h>
 
+#include <adrbubble.h>
+
 #include "utils.h"
 
 extern RebootexConfigEPI g_rebootex_config;
@@ -39,6 +41,9 @@ extern SceSize g_plugins_loaded_mem;
 extern SceSize g_last_plugin_mem_size;
 
 extern int g_licensed_eboot;
+
+extern int g_adrbubble_boot;
+extern AdrBubbleBootInfo g_adrbubble_boot_info;
 
 void lowerString(char* orig, char* ret, int strSize);
 

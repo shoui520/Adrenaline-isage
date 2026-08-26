@@ -61,7 +61,11 @@ typedef struct {
 	SceDateTime time;
 } AdrenalineStateEntry;
 
+extern AdrenalineStateEntry *states;
+
 extern int open_options;
+extern int load_state;
+extern int base_pos;
 
 void makeSaveStatePath(char *path, int num);
 
@@ -69,5 +73,8 @@ int initStates();
 void finishStates();
 void drawStates();
 void ctrlStates();
+int stateExists(int num);
+void autoLoadState(int num);
+void loadState(int num);
 
 #endif

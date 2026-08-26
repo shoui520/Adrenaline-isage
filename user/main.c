@@ -102,6 +102,12 @@ static SceUID uids[64];
 static int n_hooks = 0;
 static int n_uids = 0;
 
+char app_titleid[12];
+char boot_logo_path[64];
+int adr_id = -1;
+int boot_logo = -1;
+BootInfo boot_info;
+
 uint32_t module_nid;
 uint32_t text_addr, text_size, data_addr, data_size;
 
@@ -445,6 +451,10 @@ int AdrenalineCompat(SceSize args, void *argp) {
 			res = 0;
 		}
 
+		if (!adr_id && boot_info.loadstate >= 1 && !load_state) {
+			autoLoadState(boot_info.loadstate - 1);
+		}
+
 		ScePspemuKermitSendResponse(KERMIT_MODE_EXTRA_2, request, (uint64_t)res);
 	}
 
@@ -556,7 +566,16 @@ static int sceCompatWaitSpecialRequestPatched(int mode) {
 	allow_ark = sceIoGetstat(ark_path, &stat) >= 0 || sceIoGetstat("ux0:pspemu" FLASH0_ARK_PATH, &stat) >= 0;
 
 	if (pad.buttons & SCE_CTRL_RTRIGGER) {
-		((uint32_t *)n)[0] = MODE_RECOVERY; // Recovery mode
+		if (adr_id) {
+			((uint32_t *)n)[0] = MODE_RECOVERY; // Recovery mode
+		}
+	}
+
+	if (!adr_id && (boot_info.loadstate == 0 ||
+		(boot_info.loadstate > 0 && stateExists(boot_info.loadstate - 1) < 0) ||
+		(pad.buttons & SCE_CTRL_LTRIGGER))) {
+		((uint32_t *)n)[0] = MODE_ADRBUBBLE_BOOTER;
+		load_state = 1;
 	}
 
 	if (sceIoGetstat("ux0:app/" ADRENALINE_TITLEID "/flash0", &stat) < 0) {
@@ -566,7 +585,7 @@ static int sceCompatWaitSpecialRequestPatched(int mode) {
 
 	ScePspemuWritebackCache(n, 0x100);
 
-	if (allow_ark && config.cfw_type){
+	if (adr_id && allow_ark && config.cfw_type){
 		if (ScePspemuLoadFlash0Ark() == 0){
 			payloadex = (void *)&_binary_flash0_payloadex_ark_bin_start;
 			size_payloadex = (int)&_binary_flash0_payloadex_ark_bin_size;
@@ -619,13 +638,26 @@ static int ScePspemuGetParamPatched(char *discid, int *parentallevel, char *game
 static int ScePspemuGetStartupPngPatched(int num, void *png_buf, int *png_size, int *unk) {
 	int num_startup_png = TAI_CONTINUE(int, ScePspemuGetStartupPngRef, num, png_buf, png_size, unk);
 
-	if (config.skip_logo) {
-		num_startup_png = 0;
+	if (adr_id) {
+		if (config.skip_logo) {
+			num_startup_png = 0;
+		} else {
+			// Insert custom startdat.png
+			memcpy(png_buf, startdat, size_startdat);
+			*png_size = size_startdat;
+			num_startup_png = 1;
+		}
 	} else {
-		// Insert custom startdat.png
-		memcpy(png_buf, startdat, size_startdat);
-		*png_size = size_startdat;
-		num_startup_png = 1;
+		num_startup_png = 0;
+		if (boot_logo) {
+			SceIoStat stat;
+			memset(&stat, 0, sizeof(stat));
+			if (sceIoGetstat(boot_logo_path, &stat) >= 0) {
+				*png_size = stat.st_size;
+				ReadFile(boot_logo_path, png_buf, stat.st_size);
+				num_startup_png = 1;
+			}
+		}
 	}
 
 	return num_startup_png;
@@ -646,14 +678,14 @@ static void migrate_config_717(AdrenalineConfig717* old, AdrenalineConfig* new) 
 }
 
 /** Migrate the configuration if necessary */
-static void migrate_config() {
+static void migrate_config(const char *config_path) {
 	switch (config.magic[1]) {
 		case ADRENALINE717_CFG_MAGIC_2:
 			sceClibPrintf("Adrenaline: [INFO]: Found 7.1.7 configuration\n");
 			AdrenalineConfig717 config_compat = {0};
-			ReadFile("ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin", &config_compat, sizeof(AdrenalineConfig717));
+			ReadFile((char *)config_path, &config_compat, sizeof(AdrenalineConfig717));
 			migrate_config_717(&config_compat, &config);
-			WriteFile("ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin", &config, sizeof(AdrenalineConfig));
+			WriteFile((char *)config_path, &config, sizeof(AdrenalineConfig));
 			sceClibPrintf("Adrenaline: [INFO]: Migrated 7.1.7 configuration\n");
 			break;
 		default:
@@ -666,50 +698,75 @@ int sceAVConfigSetMasterVol(int vol);
 void _start() __attribute__ ((weak, alias("module_start")));
 int module_start(SceSize args, void *argp) {
 	int res;
+	char config_path[128];
 
-	res = sceSysmoduleLoadModule(SCE_SYSMODULE_LIVEAREA);
+	memset(app_titleid, 0, sizeof(app_titleid));
+	sceAppMgrGetNameById(sceKernelGetProcessId(), app_titleid);
+	adr_id = strcmp(app_titleid, ADRENALINE_TITLEID) == 0;
 
-	if ( res != 0 ) {
-		sceClibPrintf("sceSysmoduleLoadModule: 0x%08x\n", res);
-	} else {
-		char frameXmlStr[512];
-		snprintf(
-			frameXmlStr,
-			512,
-			"<frame id=\"frame2\">"
+	if (adr_id) {
+		res = sceSysmoduleLoadModule(SCE_SYSMODULE_LIVEAREA);
+
+		if (res != 0) {
+			sceClibPrintf("sceSysmoduleLoadModule: 0x%08x\n", res);
+		} else {
+			char frameXmlStr[512];
+			snprintf(
+				frameXmlStr,
+				512,
+				"<frame id=\"frame2\">"
 					"<liveitem>"
 							"<text valign=\"bottom\" align=\"left\" text-align=\"left\" text-valign=\"bottom\" line-space=\"3\" ellipsis=\"on\">"
 									"<str color=\"#ffffff\" size=\"50\" bold=\"on\" shadow=\"on\">Adrenaline %d.%d.%d</str>"
 							"</text>"
 					"</liveitem>"
-			"</frame>",
-			ADRENALINE_VERSION_MAJOR,
-			ADRENALINE_VERSION_MINOR,
-			ADRENALINE_VERSION_MICRO
-		);
-		res = sceLiveAreaUpdateFrameSync("01.00", frameXmlStr, strlen(frameXmlStr), "app0:/", 0);
+				"</frame>",
+				ADRENALINE_VERSION_MAJOR,
+				ADRENALINE_VERSION_MINOR,
+				ADRENALINE_VERSION_MICRO
+			);
+			res = sceLiveAreaUpdateFrameSync("01.00", frameXmlStr, strlen(frameXmlStr), "app0:/", 0);
 
-		memset(frameXmlStr, 0, 512);
-		snprintf(
-			frameXmlStr,
-			512,
-			"<frame id=\"frame3\">"
+			memset(frameXmlStr, 0, 512);
+			snprintf(
+				frameXmlStr,
+				512,
+				"<frame id=\"frame3\">"
 				"<liveitem>"
 					"<text valign=\"top\" align=\"left\" text-align=\"left\" text-valign=\"top\" line-space=\"2\" ellipsis=\"on\">"
 						"<str size=\"22\" shadow=\"on\">by Cat and GrayJack</str>"
 					"</text>"
 				"</liveitem>"
-			"</frame>"
-		);
-		res = sceLiveAreaUpdateFrameSync("01.00", frameXmlStr, strlen(frameXmlStr), "app0:/", 0);
+				"</frame>"
+			);
+			res = sceLiveAreaUpdateFrameSync("01.00", frameXmlStr, strlen(frameXmlStr), "app0:/", 0);
+		}
 	}
 
 	mspace_init();
 
 	// Read config
 	memset(&config, 0, sizeof(AdrenalineConfig));
-	ReadFile("ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin", &config, sizeof(AdrenalineConfig));
-	migrate_config();
+	memset(&boot_info, 0, sizeof(boot_info));
+	if (adr_id) {
+		snprintf(config_path, sizeof(config_path), "ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin");
+	} else {
+		char boot_path[64];
+		snprintf(boot_path, sizeof(boot_path), "ux0:app/%s/data/boot.bin", app_titleid);
+		ReadFile(boot_path, &boot_info, sizeof(boot_info));
+
+		if (boot_info.customized) {
+			snprintf(config_path, sizeof(config_path), "ux0:app/%s/data/config.bin", app_titleid);
+		} else {
+			snprintf(config_path, sizeof(config_path), "ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin");
+		}
+
+		snprintf(boot_logo_path, sizeof(boot_logo_path), "ux0:app/%s/data/boot.png", app_titleid);
+		boot_logo = CheckFile(boot_logo_path) >= 0;
+	}
+
+	ReadFile(config_path, &config, sizeof(AdrenalineConfig));
+	migrate_config(config_path);
 	if ((uint32_t)config.psp_screen_scale_x == 0) {
 		config.psp_screen_scale_x = 2.0f;
 	}

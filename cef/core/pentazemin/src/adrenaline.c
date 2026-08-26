@@ -32,6 +32,8 @@
 
 #include <adrenaline_log.h>
 
+#include <adrbubble.h>
+
 #include "binary.h"
 
 #include <systemctrl_adrenaline.h>
@@ -226,6 +228,22 @@ static int adrenaline_thread(SceSize args, void *argp) {
 			case ADRENALINE_PSP_CMD_RESUME_WORLD:
 				g_adrenaline->psp_cmd = ADRENALINE_PSP_CMD_NONE;
 				resumeWorld();
+				break;
+
+			case ADRENALINE_PSP_CMD_RESTART_BOOTER: {
+				g_adrenaline->psp_cmd = ADRENALINE_PSP_CMD_NONE;
+				resumeWorld();
+				SceUID modid = sceKernelLoadModule("flash0:/kd/booter.prx", 0, NULL);
+				if (modid >= 0) {
+					sceKernelStartModule(modid, 0, NULL, NULL, NULL);
+				}
+				break;
+			}
+
+			case ADRENALINE_PSP_CMD_EXIT_VSH:
+				g_adrenaline->psp_cmd = ADRENALINE_PSP_CMD_NONE;
+				resumeWorld();
+				sctrlKernelExitVSH(NULL);
 				break;
 
 		}

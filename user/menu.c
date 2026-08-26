@@ -77,12 +77,17 @@ int sceCommonDialogIsRunning();
 vita2d_pgf *font;
 vita2d_texture* overlay_texture = NULL;
 
-int language = 0, enter_button = 0, date_format = 0, time_format = 0;
+int language = 0, enter_button = 0, date_format = 0, time_format = 0, do_action = 0;
 
 static int EnterStandbyMode();
 static int OpenOfficialSettings();
+static int GoToLiveAreaScreen();
+static int LoadSelectedState();
 static int ExitPspEmuApplication();
 static int ResetAdrenalineSettings();
+static int ResetBooterSettings();
+static int RestartBooter();
+static int ExitGame();
 
 // RGB colors for the filter box used by f.lux
 static float flux_colors[] = {
@@ -99,10 +104,31 @@ static char *ms_location_options[] = { "ux0:pspemu", "ur0:pspemu", "imc0:pspemu"
 static char *usbdevice_options[] = { "Memory Card", "Internal Storage", "sd2vita", "psvsd" };
 static char *cfwtype_options[] = { "EPI", "ARK" };
 static char *ef_location_options[] = { "Disabled", "uma0:pspemu", "xmc0:pspemu", "ux0:pspemu", "uma0:" };
+static char *drivers_options[] = { "NP9660", "INFERNO", "MARCH33" };
+static char *execute_options[] = { "EBOOT.BIN", "EBOOT.OLD", "BOOT.BIN" };
+static char *cpuspeed_options[] = { "Default", "20/10", "50/25", "75/37", "100/50", "111/55", "122/61", "133/66", "166/83", "200/100", "222/111", "266/133", "288/144", "300/150", "333/166" };
+static char *settings_options[] = { "General", "Individual" };
+static char *psbutton_options[] = { "Menu", "LiveArea", "Standard" };
+static char *default_options[] = { "Default", "Enable", "Disable" };
+static char *autoloadstate_options[] = {
+	"No",
+	"State 0", "State 1", "State 2", "State 3", "State 4", "State 5", "State 6", "State 7",
+	"State 8", "State 9", "State 10", "State 11", "State 12", "State 13", "State 14", "State 15",
+	"State 16", "State 17", "State 18", "State 19", "State 20", "State 21", "State 22", "State 23",
+	"State 24", "State 25", "State 26", "State 27", "State 28", "State 29", "State 30", "State 31"
+};
 
 static MenuEntry main_entries[] = {
 	{ "Enter Standby Mode",        MENU_ENTRY_TYPE_CALLBACK, 0, EnterStandbyMode, NULL, NULL, 0 },
 	{ "Open Official Settings",    MENU_ENTRY_TYPE_CALLBACK, 0, OpenOfficialSettings, NULL, NULL, 0 },
+	{ "Exit PspEmu Application",   MENU_ENTRY_TYPE_CALLBACK, 0, ExitPspEmuApplication, NULL, NULL, 0 },
+	{ "Exit Adrenaline Menu",      MENU_ENTRY_TYPE_CALLBACK, 0, ExitAdrenalineMenu, NULL, NULL, 0 },
+};
+
+static MenuEntry main_entries_booter[] = {
+	{ "Enter Standby Mode",        MENU_ENTRY_TYPE_CALLBACK, 0, EnterStandbyMode, NULL, NULL, 0 },
+	{ "Open Official Settings",    MENU_ENTRY_TYPE_CALLBACK, 0, OpenOfficialSettings, NULL, NULL, 0 },
+	{ "Go To LiveArea Screen",     MENU_ENTRY_TYPE_CALLBACK, 0, GoToLiveAreaScreen, NULL, NULL, 0 },
 	{ "Exit PspEmu Application",   MENU_ENTRY_TYPE_CALLBACK, 0, ExitPspEmuApplication, NULL, NULL, 0 },
 	{ "Exit Adrenaline Menu",      MENU_ENTRY_TYPE_CALLBACK, 0, ExitAdrenalineMenu, NULL, NULL, 0 },
 };
@@ -121,6 +147,23 @@ static MenuEntry settings_entries[] = {
 	{ "USB device",                MENU_ENTRY_TYPE_OPTION, 0, NULL, &config.usbdevice, usbdevice_options, sizeof(usbdevice_options) / sizeof(char **) },
 	{ "Skip Adrenaline Boot Logo", MENU_ENTRY_TYPE_OPTION, 0, NULL, &config.skip_logo, no_yes_options, sizeof(no_yes_options) / sizeof(char **) },
 	{ "Reset Adrenaline Settings", MENU_ENTRY_TYPE_CALLBACK, 0, ResetAdrenalineSettings, NULL, NULL, 0 },
+};
+
+static MenuEntry booter_settings_entries[] = {
+	{ "Driver",                    MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.driver, drivers_options, sizeof(drivers_options) / sizeof(char **) },
+	{ "Execute",                   MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.execute, execute_options, sizeof(execute_options) / sizeof(char **) },
+	{ "Plugins",                   MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.plugins, default_options, sizeof(default_options) / sizeof(char **) },
+	{ "CPU Speed",                 MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.cpuspeed, cpuspeed_options, sizeof(cpuspeed_options) / sizeof(char **) },
+	{ "High Memory",               MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.highmemory, default_options, sizeof(default_options) / sizeof(char **) },
+	{ "NoDRM Engine",              MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.nonpdrm, default_options, sizeof(default_options) / sizeof(char **) },
+	{ "Suspend Threads",           MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.suspend, yes_no_options, sizeof(yes_no_options) / sizeof(char **) },
+	{ "PS Button Mode",            MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.psbutton, psbutton_options, sizeof(psbutton_options) / sizeof(char **) },
+	{ "Adrenaline Settings",       MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.customized, settings_options, sizeof(settings_options) / sizeof(char **) },
+	{ "Auto Load Saved State",     MENU_ENTRY_TYPE_OPTION, 0, NULL, (uint8_t *)&boot_info.loadstate, autoloadstate_options, sizeof(autoloadstate_options) / sizeof(char **) },
+	{ "Load Selected State",       MENU_ENTRY_TYPE_CALLBACK, 0, LoadSelectedState, NULL, NULL, 0 },
+	{ "Reset Booter Settings",     MENU_ENTRY_TYPE_CALLBACK, 0, ResetBooterSettings, NULL, NULL, 0 },
+	{ "Restart Booter",            MENU_ENTRY_TYPE_CALLBACK, 0, RestartBooter, NULL, NULL, 0 },
+	{ "Exit Game",                 MENU_ENTRY_TYPE_CALLBACK, 0, ExitGame, NULL, NULL, 0 },
 };
 
 static MenuEntry about_entries[] = {
@@ -144,15 +187,27 @@ static MenuEntry about_entries[] = {
 //   { "GrayJack for hyperfocus time", MENU_ENTRY_TYPE_TEXT, WHITE, NULL, NULL, NULL, 0 },
 };
 
-static TabEntry tab_entries[] = {
+static TabEntry tab_entries_direct[] = {
 	{ "Main", main_entries, sizeof(main_entries) / sizeof(MenuEntry), 1 },
 	{ "States", NULL, 0, 0 },
 	{ "Settings", settings_entries, sizeof(settings_entries) / sizeof(MenuEntry), 1 },
 	{ "About", about_entries, sizeof(about_entries) / sizeof(MenuEntry), 0 },
 };
 
-#define N_TABS (sizeof(tab_entries) / sizeof(TabEntry))
-#define TAB_SIZE (WINDOW_WIDTH / N_TABS)
+static TabEntry tab_entries_booter[] = {
+	{ "Main", main_entries_booter, sizeof(main_entries_booter) / sizeof(MenuEntry), 1 },
+	{ "States", NULL, 0, 0 },
+	{ "Settings", settings_entries, sizeof(settings_entries) / sizeof(MenuEntry), 1 },
+	{ "Booter", booter_settings_entries, sizeof(booter_settings_entries) / sizeof(MenuEntry), 1 },
+	{ "About", about_entries, sizeof(about_entries) / sizeof(MenuEntry), 0 },
+};
+
+static TabEntry *tab_entries = tab_entries_direct;
+static int n_tabs = sizeof(tab_entries_direct) / sizeof(TabEntry);
+static float tab_size = WINDOW_WIDTH / (sizeof(tab_entries_direct) / sizeof(TabEntry));
+
+#define N_TABS n_tabs
+#define TAB_SIZE tab_size
 
 static AdrenalineConfig old_config;
 static int tab_sel = 0;
@@ -165,6 +220,30 @@ static int open_official_settings = 0;
 
 static SceUID settings_semaid = -1;
 
+static int saveConfigs() {
+	if (changed) {
+		config.magic[0] = ADRENALINE_CFG_MAGIC_1;
+		config.magic[1] = ADRENALINE_CFG_MAGIC_2;
+
+		if (adr_id) {
+			WriteFile("ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin", &config, sizeof(AdrenalineConfig));
+		} else {
+			char path[128];
+			if (boot_info.customized) {
+				snprintf(path, sizeof(path), "ux0:app/%s/data/config.bin", app_titleid);
+			} else {
+				snprintf(path, sizeof(path), "ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin");
+			}
+			WriteFile(path, &config, sizeof(AdrenalineConfig));
+
+			snprintf(path, sizeof(path), "ux0:app/%s/data/boot.bin", app_titleid);
+			WriteFile(path, &boot_info, sizeof(BootInfo));
+		}
+	}
+
+	return changed;
+}
+
 static int EnterStandbyMode() {
 	stopUsb(usbdevice_modid);
 	ExitAdrenalineMenu();
@@ -173,14 +252,26 @@ static int EnterStandbyMode() {
 }
 
 static int SaveAdrSetting() {
-	config.magic[0] = ADRENALINE_CFG_MAGIC_1;
-	config.magic[1] = ADRENALINE_CFG_MAGIC_2;
-	WriteFile("ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin", &config, sizeof(AdrenalineConfig));
+	return saveConfigs();
 }
 
 static int OpenOfficialSettings() {
-	open_official_settings = 1;
+	if (adr_id) {
+		open_official_settings = 1;
+		ExitAdrenalineMenu();
+	} else {
+		ExitAdrenalineMenu();
+		ScePspemuSettingsHandler(0, 1, 0, 0);
+	}
+	return 0;
+}
+
+static int GoToLiveAreaScreen() {
+	stopUsb(usbdevice_modid);
 	ExitAdrenalineMenu();
+	if (sceAppMgrLaunchAppByName2(app_titleid, NULL, NULL) < 0) {
+		ScePspemuErrorExit(0);
+	}
 	return 0;
 }
 
@@ -191,7 +282,23 @@ static int ExitPspEmuApplication() {
 	return 0;
 }
 
+static int LoadSelectedState() {
+	ExitAdrenalineMenu();
+	if (boot_info.loadstate >= 1) {
+		loadState(boot_info.loadstate - 1);
+		base_pos = boot_info.loadstate - 1;
+		load_state = 1;
+	}
+	return 0;
+}
+
 static int EnterAdrenalineMenu() {
+	SceAdrenaline *adrenaline = (SceAdrenaline *)ScePspemuConvertAddress(ADRENALINE_ADDRESS, KERMIT_INPUT_MODE, ADRENALINE_SIZE);
+	if (!adr_id && boot_info.suspend == 0 && !adrenaline->pops_mode) {
+		lockPower();
+		SendAdrenalineRequest(ADRENALINE_PSP_CMD_PAUSE_WORLD);
+	}
+
 	initStates();
 
 	memcpy(&old_config, &config, sizeof(AdrenalineConfig));
@@ -200,10 +307,9 @@ static int EnterAdrenalineMenu() {
 	menu_open = 1;
 	open_official_settings = 0;
 
-	SceAdrenaline *adrenaline = (SceAdrenaline *)ScePspemuConvertAddress(ADRENALINE_ADDRESS, KERMIT_INPUT_MODE, ADRENALINE_SIZE);
 	if (adrenaline->pops_mode) {
 		ScePspemuPausePops(1);
-	} else if (adrenaline->app_type == SCE_APP_TYPE_GAME || adrenaline->app_type == SCE_APP_TYPE_APP) {
+	} else if (adr_id && (adrenaline->app_type == SCE_APP_TYPE_GAME || adrenaline->app_type == SCE_APP_TYPE_APP)) {
 		lockPower();
 		SendAdrenalineRequest(ADRENALINE_PSP_CMD_PAUSE_WORLD);
 	}
@@ -212,9 +318,11 @@ static int EnterAdrenalineMenu() {
 	SceIoStat stat;
 	char ark_path[47];
 	snprintf(ark_path, 47, "%s" FLASH0_ARK_PATH, getPspemuMemoryStickLocation());
-	if (sceIoGetstat(ark_path, &stat) < 0 && sceIoGetstat("ux0:pspemu" FLASH0_ARK_PATH, &stat) < 0){
+	if (!adr_id || (sceIoGetstat(ark_path, &stat) < 0 && sceIoGetstat("ux0:pspemu" FLASH0_ARK_PATH, &stat) < 0)) {
 		settings_entries[0].n_options = 1;
-		config.cfw_type = 0;
+		if (adr_id) {
+			config.cfw_type = 0;
+		}
 	} else {
 		settings_entries[0].n_options = sizeof(cfwtype_options)/sizeof(char*);
 	}
@@ -223,19 +331,21 @@ static int EnterAdrenalineMenu() {
 }
 
 int ExitAdrenalineMenu() {
-	if (changed) {
-		SaveAdrSetting();
-	}
+	saveConfigs();
 
 	SceAdrenaline *adrenaline = (SceAdrenaline *)ScePspemuConvertAddress(ADRENALINE_ADDRESS, KERMIT_INPUT_MODE, ADRENALINE_SIZE);
 	if (adrenaline->pops_mode) {
 		ScePspemuPausePops(0);
+	} else if (!adr_id) {
+		SendAdrenalineRequest(ADRENALINE_PSP_CMD_RESUME_WORLD);
+		unlockPower();
 	} else if (adrenaline->app_type == SCE_APP_TYPE_GAME || adrenaline->app_type == SCE_APP_TYPE_APP)  {
 		unlockPower();
 		SendAdrenalineRequest(ADRENALINE_PSP_CMD_RESUME_WORLD);
 	}
 
 	menu_open = 0;
+	do_action = 0;
 
 	if (old_config.ms_location != config.ms_location) {
 		SendAdrenalineRequest(ADRENALINE_PSP_CMD_REINSERT_MS);
@@ -263,9 +373,74 @@ int ResetAdrenalineSettings() {
 	config.psp_screen_scale_y = 2.0f;
 	config.ps1_screen_scale_x = 1.0f;
 	config.ps1_screen_scale_y = 1.0f;
-	WriteFile("ux0:app/" ADRENALINE_TITLEID "/adrenaline.bin", &config, sizeof(AdrenalineConfig));
+	changed = 1;
+	saveConfigs();
 
 	return 0;
+}
+
+static int ResetBooterSettings() {
+	boot_info.driver = 1;
+	boot_info.execute = 0;
+	boot_info.customized = 0;
+	boot_info.loadstate = 0;
+	boot_info.psbutton = 0;
+	boot_info.suspend = 0;
+	boot_info.cpuspeed = 0;
+	boot_info.plugins = 0;
+	boot_info.nonpdrm = 0;
+	boot_info.highmemory = 0;
+	saveConfigs();
+	return 0;
+}
+
+static void DoAction(int action) {
+	load_state = 1;
+	SendAdrenalineRequest(action);
+	sceKernelDelayThread(30 * 100 * 100);
+
+	SceAdrenaline *adrenaline = (SceAdrenaline *)CONVERT_ADDRESS(ADRENALINE_ADDRESS);
+	if (adrenaline->psp_cmd == ADRENALINE_PSP_CMD_NONE) {
+		ExitAdrenalineMenu();
+	} else {
+		do_action = -1;
+	}
+}
+
+static int RestartBooter() {
+	DoAction(ADRENALINE_PSP_CMD_RESTART_BOOTER);
+	return 0;
+}
+
+static int ExitGame() {
+	DoAction(ADRENALINE_PSP_CMD_EXIT_VSH);
+	if (do_action >= 0) {
+		menu_sel = 0;
+	}
+	return 0;
+}
+
+static void setBooterTabEntries() {
+	if (adr_id) {
+		tab_entries = tab_entries_direct;
+		N_TABS = sizeof(tab_entries_direct) / sizeof(TabEntry);
+	} else {
+		tab_entries = tab_entries_booter;
+		N_TABS = sizeof(tab_entries_booter) / sizeof(TabEntry);
+	}
+	TAB_SIZE = WINDOW_WIDTH / N_TABS;
+}
+
+static void hideEntries() {
+	if (!adr_id) {
+		SceAdrenaline *adrenaline = (SceAdrenaline *)CONVERT_ADDRESS(ADRENALINE_ADDRESS);
+		booter_settings_entries[10].hidden =
+			boot_info.loadstate == 0 || !states || states[boot_info.loadstate - 1].num == -1;
+		booter_settings_entries[13].hidden =
+			!adrenaline->pops_mode &&
+			adrenaline->app_type != SCE_APP_TYPE_GAME &&
+			adrenaline->app_type != SCE_APP_TYPE_APP;
+	}
 }
 
 void drawMenu() {
@@ -316,8 +491,16 @@ void drawMenu() {
 	// Draw entries
 	MenuEntry *menu_entries = tab_entries[tab_sel].entries;
 	if (menu_entries) {
+		int hidden_entries = 0;
 		for (i = 0; i < tab_entries[tab_sel].n_entries; i++) {
-			float y = (tab_sel == 0) ? FONT_Y_LINE(3 + i) : FONT_Y_LINE(2 + i);
+			if (menu_entries[i].hidden) {
+				hidden_entries++;
+				continue;
+			}
+
+			float y = (tab_sel == 0)
+				? FONT_Y_LINE(3 + i - hidden_entries)
+				: FONT_Y_LINE(2 + i - hidden_entries);
 
 			uint32_t color = WHITE;
 			if (menu_entries[i].type == MENU_ENTRY_TYPE_TEXT) {
@@ -357,6 +540,12 @@ void drawMenu() {
 		// Info about Original filter
 		if (tab_sel == 2 && menu_sel == 1 && config.graphics_filtering == 0) {
 			char *title = "All graphics related options are not taking effect with the Original rendering mode.";
+			pgf_draw_textf(WINDOW_X + ALIGN_CENTER(WINDOW_WIDTH, vita2d_pgf_text_width(font, FONT_SIZE, title)), FONT_Y_LINE(17), WHITE, FONT_SIZE, title);
+		}
+		if (!adr_id && tab_sel == 3 &&
+			(menu_sel == 10 || menu_sel == 12 || menu_sel == 13) &&
+			do_action < 0) {
+			char *title = "Can't do this action...";
 			pgf_draw_textf(WINDOW_X + ALIGN_CENTER(WINDOW_WIDTH, vita2d_pgf_text_width(font, FONT_SIZE, title)), FONT_Y_LINE(17), WHITE, FONT_SIZE, title);
 		}
 	} else {
@@ -418,7 +607,8 @@ void ctrlMenu() {
 	} else {
 		if (tab_entries[tab_sel].moveable) {
 			MenuEntry *menu_entries = tab_entries[tab_sel].entries;
-			if (menu_entries) {
+			if (menu_entries && !menu_entries[menu_sel].hidden &&
+				!menu_entries[menu_sel].unselectable) {
 				if (menu_entries[menu_sel].type == MENU_ENTRY_TYPE_CALLBACK) {
 					if (released_pad[PAD_ENTER]) {
 						if (menu_entries[menu_sel].callback) {
@@ -464,10 +654,18 @@ void ctrlMenu() {
 				if (menu_sel > 0) {
 					menu_sel--;
 				}
+				while (menu_sel > 0 &&
+					(menu_entries[menu_sel].hidden || menu_entries[menu_sel].unselectable)) {
+					menu_sel--;
+				}
 			}
 
 			if ((hold_pad[PAD_DOWN] || hold_pad[PAD_LEFT_ANALOG_DOWN]) && !g_hide_menu) {
 				if (menu_sel < tab_entries[tab_sel].n_entries-1) {
+					menu_sel++;
+				}
+				while (menu_sel < tab_entries[tab_sel].n_entries - 1 &&
+					(menu_entries[menu_sel].hidden || menu_entries[menu_sel].unselectable)) {
 					menu_sel++;
 				}
 			}
@@ -579,6 +777,9 @@ int AdrenalineDraw(SceSize args, void *argp) {
 
 	// keep track of entering pops mode
 	int lastPops = 0;
+	SceUInt64 pressed_micros = 0;
+
+	setBooterTabEntries();
 
 	while (1) {
 		int draw_native = *(uint32_t *)CONVERT_ADDRESS(DRAW_NATIVE);
@@ -620,12 +821,32 @@ int AdrenalineDraw(SceSize args, void *argp) {
 		// Read pad
 		readPad();
 
-		// Double click detection
-		if (menu_open == 0) {
+		// Bubble PS-button modes
+		if (menu_open == 0 && !adr_id && boot_info.psbutton != 2) {
+			if (pressed_pad[PAD_PSBUTTON]) {
+				pressed_micros = sceKernelGetProcessTimeWide();
+			}
+
+			if (released_pad[PAD_PSBUTTON] &&
+				sceKernelGetProcessTimeWide() < pressed_micros + 500000) {
+				if (boot_info.psbutton == 0) {
+					EnterAdrenalineMenu();
+					continue;
+				}
+
+				stopUsb(usbdevice_modid);
+				if (sceAppMgrLaunchAppByName2(app_titleid, NULL, NULL) < 0) {
+					ScePspemuErrorExit(0);
+				}
+			}
+		}
+
+		// Direct Adrenaline and Standard bubble mode retain double-click handling
+		if (menu_open == 0 && (adr_id || boot_info.psbutton == 2)) {
 			if (doubleClick(SCE_CTRL_PSBUTTON, 300 * 1000)) {
 				stopUsb(usbdevice_modid);
 
-				if (sceAppMgrLaunchAppByName2(ADRENALINE_TITLEID, NULL, NULL) < 0) {
+				if (sceAppMgrLaunchAppByName2(app_titleid, NULL, NULL) < 0) {
 					ScePspemuErrorExit(0);
 				}
 			}
@@ -728,6 +949,8 @@ int AdrenalineDraw(SceSize args, void *argp) {
 		}
 
 
+		hideEntries();
+
 		// Draw Menu
 		if (menu_open && !g_hide_menu) {
 			drawMenu();
@@ -805,14 +1028,16 @@ int AdrenalineDraw(SceSize args, void *argp) {
 }
 
 int ScePspemuCustomSettingsHandler(int a1, int a2, int a3, int a4) {
-	if (a2 == 3) {
-		EnterAdrenalineMenu();
-	} else if (a2 == 1) {
-		sceKernelWaitSema(settings_semaid, 1, NULL);
+	if (adr_id || boot_info.psbutton != 0) {
+		if (a2 == 3) {
+			EnterAdrenalineMenu();
+		} else if (a2 == 1) {
+			sceKernelWaitSema(settings_semaid, 1, NULL);
 
-		if (!open_official_settings) {
-			ScePspemuSetDisplayConfig();
-			return 0;
+			if (!open_official_settings) {
+				ScePspemuSetDisplayConfig();
+				return 0;
+			}
 		}
 	}
 

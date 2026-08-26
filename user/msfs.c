@@ -42,6 +42,8 @@ static void buildPspemuMsfsPath(char *out_path, const char *in_path) {
 
 	if (strncmp(in_path, "__ADRENALINE__", 14) == 0) {
 		snprintf(out_path, MAX_PATH_LENGTH, "ux0:app/" ADRENALINE_TITLEID "/%s", in_path+14);
+	} else if (strncmp(in_path, "__APPID__", 9) == 0 && !adr_id) {
+		snprintf(out_path, MAX_PATH_LENGTH, "ux0:app/%s/%s", app_titleid, in_path+9);
 	} else if (strncmp(in_path, "__ef0__", 7) == 0 && config.ef_location != EF_LOCATION_DISABLED) {
 		char *ef0_base = getPspemuEfLocation();
 		if (ef0_base != NULL) {

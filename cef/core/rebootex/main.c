@@ -6,6 +6,8 @@
 #include <bootloadex.h>
 #include <bootloadex_ark.h>
 
+#include <adrbubble.h>
+
 
 RebootexConfigEPI *g_rebootex_config = (RebootexConfigEPI *)REBOOTEX_CONFIG;
 
@@ -39,6 +41,10 @@ int pspemuLfatOpenEPI(BootFile* file) {
 			case MODE_RECOVERY:
 				file->name = "/kd/pspbtrnf.bin";
                 g_rebootex_config->bootfileindex = MODE_UMD;
+				break;
+
+			case ADRBUBBLE_BOOT_MODE:
+				file->name = "/kd/pspbtbnf.bin";
 				break;
 		}
     }

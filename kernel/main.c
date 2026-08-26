@@ -141,8 +141,25 @@ static int ksceKernelStartPreloadedModulesPatched(SceUID pid) {
 
 	if (strcmp(titleid, "main") == 0) {
 		ksceKernelLoadStartModuleForPid(pid, "ux0:app/" ADRENALINE_TITLEID "/sce_module/adrenaline_vsh.suprx", 0, NULL, 0, NULL, NULL);
-	} else if (strcmp(titleid, ADRENALINE_TITLEID) == 0) {
-		ksceKernelLoadStartModuleForPid(pid, "ux0:app/" ADRENALINE_TITLEID "/sce_module/adrenaline_user.suprx", 0, NULL, 0, NULL, NULL);
+	} else {
+		char boot_inf[64];
+		char boot_bin[64];
+		BootInfo boot_info;
+
+		snprintf(boot_inf, sizeof(boot_inf), "ux0:app/%s/data/boot.inf", titleid);
+		snprintf(boot_bin, sizeof(boot_bin), "ux0:app/%s/data/boot.bin", titleid);
+
+		if (CheckFile(boot_inf) >= 0) {
+			ksceKernelLoadStartModuleForPid(pid, "ux0:app/" ADRENALINE_TITLEID "/sce_module/bootconv.suprx", 0, NULL, 0, NULL, NULL);
+		}
+
+		memset(&boot_info, 0, sizeof(boot_info));
+		int read = ReadFile(boot_bin, &boot_info, sizeof(boot_info));
+		if (strncmp(titleid, ADRENALINE_TITLEID, 6) == 0 ||
+			(read >= 0 && boot_info.magic == ADRBUBBLE_BOOT_INFO_MAGIC)) {
+			ksceKernelLoadStartModuleForPid(pid, "ux0:app/" ADRENALINE_TITLEID "/sce_module/adrbubblebooter.suprx", 0, NULL, 0, NULL, NULL);
+			ksceKernelLoadStartModuleForPid(pid, "ux0:app/" ADRENALINE_TITLEID "/sce_module/adrenaline_user.suprx", 0, NULL, 0, NULL, NULL);
+		}
 	}
 
 	return res;

@@ -1,6 +1,7 @@
 set(BTCNF_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/btcnf.py")
 
 set(BTCNFS
+  pspbtbnf:pspbtcnf_adrbubble
   pspbtknf:pspbtcnf_inferno
   pspbtlnf:pspbtcnf_march33
   pspbtnnf:pspbtcnf_me

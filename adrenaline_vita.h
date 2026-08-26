@@ -1,6 +1,8 @@
 #ifndef ADRENALINE_VITA_H
 #define ADRENALINE_VITA_H
 
+#include <stddef.h>
+
 // NOTE: these definitions already exist in PSPSDK, but not on VITASDK
 // since they are needed by Vita-side, but not anymore by PSP-side, I've moved them to this file
 
@@ -50,6 +52,8 @@ enum AdrenalinePspCommands {
 	ADRENALINE_PSP_CMD_PAUSE_WORLD,
 	ADRENALINE_PSP_CMD_RESUME_WORLD,
 	ADRENALINE_PSP_CMD_REINSERT_EF,
+	ADRENALINE_PSP_CMD_RESTART_BOOTER,
+	ADRENALINE_PSP_CMD_EXIT_VSH,
 };
 
 enum AdrenalineVitaCommands {
@@ -109,7 +113,32 @@ enum SEUmdModes
     MODE_VSHUMD,
     MODE_UPDATERUMD,
     MODE_RECOVERY,
+	MODE_ADRBUBBLE_BOOTER,
 };
+
+#define ADRBUBBLE_BOOT_INFO_MAGIC 0x00424241
+
+typedef struct {
+	int magic;
+	int driver;
+	int execute;
+	int customized;
+	int loadstate;
+	int psbutton;
+	int suspend;
+	int cpuspeed;
+	int plugins;
+	int nonpdrm;
+	int highmemory;
+	int reserved[5];
+	char file_path[256];
+} BootInfo;
+
+_Static_assert(sizeof(BootInfo) == 0x140, "BootInfo size must remain 0x140");
+_Static_assert(offsetof(BootInfo, file_path) == 0x40, "BootInfo file path must remain at 0x40");
+_Static_assert(MODE_ADRBUBBLE_BOOTER == 9, "AdrBubbleBooter boot mode must remain 9");
+_Static_assert(ADRENALINE_PSP_CMD_RESTART_BOOTER == 7, "restart command must remain 7");
+_Static_assert(ADRENALINE_PSP_CMD_EXIT_VSH == 8, "exit command must remain 8");
 
 /**
  * Application types of an executable.

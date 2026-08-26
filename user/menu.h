@@ -88,6 +88,8 @@ typedef struct {
 	uint8_t *value;
 	char **options;
 	int n_options;
+	int hidden;
+	int unselectable;
 } MenuEntry;
 
 typedef struct {

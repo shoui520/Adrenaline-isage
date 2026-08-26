@@ -54,3 +54,13 @@ int WriteFile(char *file, void *buf, int size) {
 	ksceIoClose(fd);
 	return written;
 }
+
+int CheckFile(char *file) {
+	SceUID fd = ksceIoOpen(file, SCE_O_RDONLY, 0);
+	if (fd < 0) {
+		return fd;
+	}
+
+	ksceIoClose(fd);
+	return 0;
+}

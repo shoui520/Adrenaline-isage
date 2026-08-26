@@ -14,6 +14,11 @@ USER_STUBS = psppower pspreg psppaf pspvsh pspvshcommongui
 SYSTEM_STUBS = $(KERNEL_STUBS) $(USER_STUBS)
 
 _btcnf:
+	make -C core/btcnf/pspbtcnf_adrbubble clean
+	make -C core/btcnf/pspbtcnf_adrbubble
+	cp "core/btcnf/pspbtcnf_adrbubble/pspbtcnf.bin" "../user/flash0/kd/pspbtbnf.bin"
+	make -C core/btcnf/pspbtcnf_adrbubble clean
+
 	make -C core/btcnf/pspbtcnf_inferno clean
 	make -C core/btcnf/pspbtcnf_inferno
 	cp "core/btcnf/pspbtcnf_inferno/pspbtcnf.bin" "../user/flash0/kd/pspbtknf.bin"
@@ -203,6 +208,7 @@ endif
 	make -C core/recovery clean
 
 clean:
+	make -C core/btcnf/pspbtcnf_adrbubble clean
 	make -C core/btcnf/pspbtcnf_inferno clean
 	make -C core/btcnf/pspbtcnf_march33 clean
 	make -C core/btcnf/pspbtcnf_me clean

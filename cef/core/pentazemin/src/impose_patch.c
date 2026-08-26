@@ -4,6 +4,7 @@
 #include <pspsysmem_kernel.h>
 #include <psputilsforkernel.h>
 #include <pspinit.h>
+#include <pspiofilemgr.h>
 
 #include <cfwmacros.h>
 #include <systemctrl.h>
@@ -11,6 +12,7 @@
 
 #include "adrenaline.h"
 #include <systemctrl_adrenaline.h>
+#include <adrbubble.h>
 #include "externs.h"
 
 
@@ -99,11 +101,34 @@ int sceKernelWaitEventFlagPatched(int evid, u32 bits, u32 wait, u32 *outBits, Sc
 // MODULE PATCHERS
 ////////////////////////////////////////////////////////////////////////////////
 
+static int GetAdrBubblePsButtonMode() {
+	AdrBubbleBootInfo boot_info;
+	memset(&boot_info, 0, sizeof(boot_info));
+
+	SceUID fd = sceIoOpen("ms0:/__APPID__/data/boot.bin", PSP_O_RDONLY, 0);
+	if (fd < 0) {
+		return fd;
+	}
+
+	int read = sceIoRead(fd, &boot_info, sizeof(boot_info));
+	sceIoClose(fd);
+	if (read != sizeof(boot_info) || boot_info.magic != ADRBUBBLE_BOOT_INFO_MAGIC) {
+		return -1;
+	}
+
+	return boot_info.psbutton;
+}
+
 void PatchImposeDriver(SceModule* mod) {
 	u32 text_addr = mod->text_addr;
 
 	// Hide volume bar
 	MAKE_NOP(text_addr + 0x4AEC);
+
+	int psbutton = GetAdrBubblePsButtonMode();
+	if (psbutton >= 0 && psbutton != 2) {
+		MAKE_INSTRUCTION(text_addr + 0x968, 0);
+	}
 
 	HIJACK_FUNCTION(text_addr + 0x381C, SetIdleCallbackPatched, SetIdleCallback);
 

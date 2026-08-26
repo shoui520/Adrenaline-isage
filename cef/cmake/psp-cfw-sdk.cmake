@@ -13,7 +13,7 @@ else()
 FetchContent_Declare(
   pspcfwsdk
   GIT_REPOSITORY https://github.com/pspdev/psp-cfw-sdk.git
-  GIT_TAG main
+  GIT_TAG f37b78087c207d16fdd17137d2415ca4a939bc00
   EXCLUDE_FROM_ALL
 )
 endif()

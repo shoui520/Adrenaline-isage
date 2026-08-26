@@ -22,6 +22,7 @@
 #include <pspusbcam.h>
 #include <pspdisplay.h>
 #include <psperror.h>
+#include <pspiofilemgr.h>
 // #include <psploadexec.h>
 
 #include <isoctrl.h>
@@ -50,19 +51,67 @@ RebootexConfigEPI g_rebootex_config;
 SEConfigEPI g_cfw_config;
 SceAdrenaline *g_adrenaline = (SceAdrenaline *)ADRENALINE_ADDRESS;
 
+int g_adrbubble_boot = 0;
+AdrBubbleBootInfo g_adrbubble_boot_info;
+
 static int g_idle = 0;
 static int g_is_tty_redir_init = 0;
 
 static int g_cpu_list[] = { 0, 20, 75, 100, 133, 222, 266, 300, 333 };
 static int g_bus_list[] = { 0, 10, 37,  50,  66, 111, 133, 150, 166 };
+static int g_adrbubble_cpu_list[] = { 0, 20, 50, 75, 100, 111, 122, 133, 166, 200, 222, 266, 288, 300, 333 };
+static int g_adrbubble_bus_list[] = { 0, 10, 25, 37,  50,  55,  61,  66,  83, 100, 111, 133, 144, 150, 166 };
 static u32 g_cache_size_list[] = { 0, 1024, 2*1024, 4*1024, 8*1024, 16*1024, 32*1024, 64*1024 };
 static u8 g_cache_num_list[] = { 0, 1, 2, 4, 8, 16, 32, 64, 128 };
 
 #define N_CPU (sizeof(g_cpu_list) / sizeof(int))
+#define N_ADRBUBBLE_CPU (sizeof(g_adrbubble_cpu_list) / sizeof(int))
 #define N_CACHE_SIZE (sizeof(g_cache_size_list) / sizeof(u32))
 #define N_CACHE_NUM (sizeof(g_cache_num_list) / sizeof(u8))
 
 int mallocinit();
+
+static int LoadAdrBubbleBootInfo() {
+	memset(&g_adrbubble_boot_info, 0, sizeof(g_adrbubble_boot_info));
+	g_adrbubble_boot = 0;
+
+	SceUID fd = sceIoOpen("ms0:/__APPID__/data/boot.bin", PSP_O_RDONLY, 0);
+	if (fd < 0) {
+		return fd;
+	}
+
+	int read = sceIoRead(fd, &g_adrbubble_boot_info, sizeof(g_adrbubble_boot_info));
+	sceIoClose(fd);
+
+	if (read == sizeof(g_adrbubble_boot_info) &&
+		g_adrbubble_boot_info.magic == ADRBUBBLE_BOOT_INFO_MAGIC) {
+		g_adrbubble_boot = 1;
+	}
+
+	return read;
+}
+
+static void ApplyAdrBubbleBootInfo() {
+	if (!g_adrbubble_boot || sceKernelApplicationType() == PSP_INIT_KEYCONFIG_VSH) {
+		return;
+	}
+
+	if (g_adrbubble_boot_info.plugins == 2) {
+		g_disable_plugins = 1;
+	}
+
+	if (g_adrbubble_boot_info.nonpdrm == 1) {
+		g_cfw_config.no_nodrm_engine = 0;
+	} else if (g_adrbubble_boot_info.nonpdrm == 2) {
+		g_cfw_config.no_nodrm_engine = 1;
+	}
+
+	if (g_adrbubble_boot_info.highmemory == 1) {
+		g_cfw_config.force_high_memory = HIGHMEM_OPT_MAX;
+	} else if (g_adrbubble_boot_info.highmemory == 2) {
+		g_cfw_config.force_high_memory = HIGHMEM_OPT_OFF;
+	}
+}
 
 static void OnSystemStatusIdle() {
 
@@ -168,7 +217,12 @@ static void OnSystemStatusIdle() {
 	u8 is_correct_medium = (medium_type == PSP_BOOT_DISC || medium_type == PSP_BOOT_MS || medium_type == PSP_BOOT_EF);
 
 	if (app_type != PSP_INIT_KEYCONFIG_VSH && is_correct_medium) {
-		sctrlHENSetSpeed(g_cpu_list[g_cfw_config.app_cpu_speed % N_CPU], g_bus_list[g_cfw_config.app_cpu_speed % N_CPU]);
+		if (g_adrbubble_boot && g_adrbubble_boot_info.cpuspeed > 0) {
+			int speed = g_adrbubble_boot_info.cpuspeed % N_ADRBUBBLE_CPU;
+			sctrlHENSetSpeed(g_adrbubble_cpu_list[speed], g_adrbubble_bus_list[speed]);
+		} else {
+			sctrlHENSetSpeed(g_cpu_list[g_cfw_config.app_cpu_speed % N_CPU], g_bus_list[g_cfw_config.app_cpu_speed % N_CPU]);
+		}
 	}
 
 }
@@ -282,6 +336,9 @@ static int OnModuleStart(SceModule *mod) {
 		logmsg3("[INFO]: App Type: 0x%X\n", sceKernelApplicationType());
 		logmsg3("[INFO]: Apitype: 0x%X\n", sceKernelInitApitype());
 		logmsg3("[INFO]: Filename: %s\n", sceKernelInitFileName());
+
+		LoadAdrBubbleBootInfo();
+		ApplyAdrBubbleBootInfo();
 
 		if (sceKernelApplicationType() == PSP_INIT_KEYCONFIG_GAME  && g_cfw_config.force_high_memory != HIGHMEM_OPT_OFF) {
 			if (g_cfw_config.force_high_memory == HIGHMEM_OPT_STABLE) {

@@ -81,6 +81,16 @@ int WriteFile(char *file, void *buf, int size) {
 	return written;
 }
 
+int CheckFile(char *file) {
+	SceUID fd = sceIoOpen(file, SCE_O_RDONLY, 0);
+	if (fd < 0) {
+		return fd;
+	}
+
+	sceIoClose(fd);
+	return 0;
+}
+
 extern int enter_button;
 void readPad() {
 	SceCtrlData pad;
@@ -419,4 +429,3 @@ void* adr_realloc(void* ptr, size_t size) {
 void adr_free(void* ptr) {
 	mspace_free(mspace, ptr);
 }
-

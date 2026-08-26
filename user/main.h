@@ -115,6 +115,11 @@ typedef struct {
 	uint8_t ef_location;
 } AdrenalineConfig;
 
+_Static_assert(sizeof(AdrenalineConfig) == 0x24, "Adrenaline 8 config size must remain 0x24");
+_Static_assert(offsetof(AdrenalineConfig, ms_location) == 0x0B, "ms_location must remain at 0x0B");
+_Static_assert(offsetof(AdrenalineConfig, psp_screen_scale_x) == 0x10, "PSP scale must remain at 0x10");
+_Static_assert(offsetof(AdrenalineConfig, cfw_type) == 0x20, "CFW type must remain at 0x20");
+
 extern AdrenalineConfig config;
 extern SceUID usbdevice_modid;
 
@@ -153,6 +158,12 @@ extern tai_hook_ref_t ScePspemuGetParamRef;
 
 extern uint32_t module_nid;
 extern uint32_t text_addr, text_size, data_addr, data_size;
+
+extern int adr_id;
+extern int boot_logo;
+extern char app_titleid[12];
+extern char boot_logo_path[64];
+extern BootInfo boot_info;
 
 int sceKernelIsPSVitaTV();
 int kuCtrlPeekBufferPositive(int port, SceCtrlData *pad_data, int count);
