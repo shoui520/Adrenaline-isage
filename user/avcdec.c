@@ -112,6 +112,7 @@
 
 #include "main.h"
 #include "avcdec.h"
+#include "m4vdec.h"
 #include "pspemu_trace.h"
 #include "utils.h"
 
@@ -1786,31 +1787,45 @@ static int RequestNeedsCopy(int mode, const SceKermitRequest *req)
 /*
  * Every server thread of ScePspemu fetches its next request here.  The
  * result is the PSP address of the request, halved.
+ *
+ * A request for the Media Engine's MPEG-4 decoder never gets to ScePspemu,
+ * which has none and stops on a fatal error at the sight of one: it is
+ * answered here, and the thread is given the request that comes after it.
  */
 static int sceCompatWaitAndGetRequestPatched(int mode, int id)
 {
-	int raw = TAI_CONTINUE(int, g_hook_ref[HOOK_WAIT_REQUEST], mode, id);
+	for (;;) {
+		int raw = TAI_CONTINUE(int, g_hook_ref[HOOK_WAIT_REQUEST], mode, id);
 
-	if (raw < 0 || !g_copy_pending ||
-	    (mode != KERMIT_MODE_ME && mode != KERMIT_MODE_ME_2 && mode != KERMIT_MODE_LOWIO)) {
+		if (raw < 0 || (mode != KERMIT_MODE_ME && mode != KERMIT_MODE_ME_2 && mode != KERMIT_MODE_LOWIO)) {
+			return raw;
+		}
+
+		SceKermitRequest *req = (SceKermitRequest *)ScePspemuConvertAddress((uint32_t)raw << 1, 0, 0);
+
+		if (req == NULL) {
+			return raw;
+		}
+
+		uint64_t response = 0;
+
+		if (mode != KERMIT_MODE_LOWIO && M4vdecServe(req, &response)) {
+			ScePspemuKermitSendResponse(mode, req, response);
+			continue;
+		}
+
+		if (g_copy_pending) {
+			LockPictures();
+
+			if (g_copy_pending && RequestNeedsCopy(mode, req)) {
+				MakeCopy();
+			}
+
+			UnlockPictures();
+		}
+
 		return raw;
 	}
-
-	const SceKermitRequest *req = (const SceKermitRequest *)ScePspemuConvertAddress((uint32_t)raw << 1, 0, 0);
-
-	if (req == NULL) {
-		return raw;
-	}
-
-	LockPictures();
-
-	if (g_copy_pending && RequestNeedsCopy(mode, req)) {
-		MakeCopy();
-	}
-
-	UnlockPictures();
-
-	return raw;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2154,6 +2169,8 @@ void AvcdecPatchTerm(void)
 		}
 		g_hook_id[i] = -1;
 	}
+
+	M4vdecTerm();
 
 	SetCscDelay(1);
 	sceKernelDeleteLwMutex(&g_picture_lock);

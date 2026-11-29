@@ -14,6 +14,7 @@ add_cef_prx(systemctrl
     src/malloc.c
     src/me_video_patch.c
     src/mpegbase_patch.c
+    src/msvideo_patch.c
     src/mpeg_trace.c
     src/nodrm.c
     src/pgd.c

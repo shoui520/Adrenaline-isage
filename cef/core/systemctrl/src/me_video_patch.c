@@ -29,10 +29,14 @@
  *   AVC cmd  9  sceVideocodecGetSEI    host raises a fatal error
  *   AVC cmd 10  sceVideocodecGetFrameCrop
  *                                      host raises a fatal error
- *   codec 1     MPEG-4 Part 2          host raises a fatal error on every cmd
  *
  * These are answered here, the way the PSP 6.61 ME firmware (meimg.img)
  * answers them, before they reach the host.
+ *
+ * The XMB also plays MPEG-4 Part 2 video, with the ME's other decoder (codec
+ * 1).  ScePspemu raises a fatal error on every one of its commands; they are
+ * let through all the same, as the Vita side of Adrenaline answers them
+ * before ScePspemu sees them (see me_mpeg4.h).
  *
  * Interlaced streams (UMD Video) send the two fields of a frame as two
  * access units, so two decodes.  The Vita decoder only works on the pair:
@@ -85,11 +89,8 @@
 #define ME_INFO_VERSION     0x05100601
 
 #define ME_CODEC_AVC        0
-#define ME_CODEC_MPEG4      1
 
 #define ME_CMD_SET_MEMORY   1
-#define ME_CMD_SCAN_HEADER  2
-#define ME_CMD_GET_VERSION  3
 #define ME_CMD_GET_SEI      5
 #define ME_CMD_GET_CROP     6
 
@@ -196,6 +197,9 @@ static int g_first_picture_held;
 /* Field pairs decoded since the last stop, and the pictures reported for them */
 static u32 g_pairs_decoded;
 static u32 g_pairs_shown;
+
+/* The Memory Stick video player has been told the rate of the stream */
+static int g_rate_told;
 
 /*
  * ME cmd 5 (meimg.img 0x88339A90): size of the frame stores avcodec has to
@@ -319,20 +323,9 @@ static int MeAvcGetFrameCrop(u32 *info)
 	return 0;
 }
 
-/*
- * MPEG-4 Part 2 has no host decoder: any command for it kills ScePspemu.
- * Refuse it, so the player reports an unsupported file instead.
- */
-static int MeMpeg4Unsupported(const char *what)
-{
-	logmsg("[WARN]: sceMeVideo %s: MPEG-4 Part 2 is not supported by the Vita host\n", what);
-	return ME_RET_INVALID;
-}
-
 static int sceMeVideoOpenPatched(int codec, u32 *info)
 {
-	int res = (codec == ME_CODEC_MPEG4) ? MeMpeg4Unsupported("open")
-	                                    : g_me_video_open(codec, info);
+	int res = g_me_video_open(codec, info);
 
 	ME_TRACE("video open   codec=%d -> %d err=%08lX work=%08lX\n", codec, res, info[INFO_ERROR], info[6]);
 	return res;
@@ -340,8 +333,7 @@ static int sceMeVideoOpenPatched(int codec, u32 *info)
 
 static int sceMeVideoInitPatched(int codec, u32 *info)
 {
-	int res = (codec == ME_CODEC_MPEG4) ? MeMpeg4Unsupported("init")
-	                                    : g_me_video_init(codec, info);
+	int res = g_me_video_init(codec, info);
 
 	/* A new decoder: nothing is known of its stream until its SPS comes */
 	if (codec == ME_CODEC_AVC) {
@@ -350,6 +342,9 @@ static int sceMeVideoInitPatched(int codec, u32 *info)
 		g_pairs_decoded      = 0;
 		g_pairs_shown        = 0;
 	}
+
+	g_rate_told = 0;
+	MsVideoSetPictureRate(0, 0);
 
 	ME_TRACE("video init   codec=%d -> %d err=%08lX\n", codec, res, info[INFO_ERROR]);
 	return res;
@@ -476,8 +471,13 @@ static int sceMeVideoDecodePatched(int codec, u32 *info)
 	}
 #endif
 
-	int res = (codec == ME_CODEC_MPEG4) ? MeMpeg4Unsupported("decode")
-	                                    : g_me_video_decode(codec, info);
+	/* Before the picture comes out: the player decides how long to show it then */
+	if (codec == ME_CODEC_AVC && !g_rate_told && g_avc_stream.sps_valid && g_avc_stream.time_scale != 0) {
+		MsVideoSetPictureRate(g_avc_stream.num_units_in_tick, g_avc_stream.time_scale);
+		g_rate_told = 1;
+	}
+
+	int res = g_me_video_decode(codec, info);
 
 #ifdef DEBUG
 	if (res != 0 || traced < 8) {
@@ -514,8 +514,7 @@ static void MeAvcReportLastPicture(u32 *info)
 
 static int sceMeVideoStopPatched(int codec, u32 *info)
 {
-	int res = (codec == ME_CODEC_MPEG4) ? MeMpeg4Unsupported("stop")
-	                                    : g_me_video_stop(codec, info);
+	int res = g_me_video_stop(codec, info);
 
 	if (codec == ME_CODEC_AVC) {
 		int owed = (g_pairs_decoded > g_pairs_shown);
@@ -545,10 +544,6 @@ static int MeVideoCmd(int codec, int cmd, u32 *info)
 {
 	if (info[INFO_VERSION] > ME_INFO_VERSION) {
 		return -2;
-	}
-
-	if (codec == ME_CODEC_MPEG4 && (cmd == ME_CMD_SCAN_HEADER || cmd == ME_CMD_GET_VERSION)) {
-		return MeMpeg4Unsupported("cmd");
 	}
 
 	if (codec == ME_CODEC_AVC) {

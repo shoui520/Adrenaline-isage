@@ -91,6 +91,7 @@ add_executable(adrenaline_user
   ${cef_res}
   main.c
   avcdec.c
+  m4vdec.c
   pspemu_trace.c
   pops.c
   titleinfo.c
@@ -143,6 +144,8 @@ target_link_libraries(adrenaline_user
   SceSysmodule_stub
   SceUdcd_stub
   SceUsbstorVStorDriver_stub
+  SceVideodec_stub_weak
+  SceCodecEngine_stub_weak
   SceVshBridge_stub
   SceLiveArea_stub_weak
   SceAVConfig_stub

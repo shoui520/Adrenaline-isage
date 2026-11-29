@@ -49,6 +49,7 @@ void PatchLoadExec(SceModule* mod);
 void PatchMediaSync(SceModule* mod);
 void PatchMeVideoImports(SceModule* mod);
 void PatchMpegbase(SceModule* mod);
+void MsVideoSetPictureRate(u32 units_in_tick, u32 time_scale);
 void PatchVaudio(SceModule* mod);
 
 #ifdef DEBUG

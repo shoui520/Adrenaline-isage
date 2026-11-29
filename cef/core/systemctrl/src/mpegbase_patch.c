@@ -65,7 +65,15 @@
  * at, and in eDRAM an address the host can find.  A strip too narrow for the
  * host's hardware conversion is begun further left, over columns the strip
  * before it has just put in the same texture.
+ *
+ * MPEG-4 Part 2 pictures have a copy and a conversion of their own,
+ * sceMpegBaseYCrCbCopyVme and sceMpegBaseCscVme, which also go through the
+ * DMA emulation.  That has no way to a picture of the MPEG-4 decoder, which
+ * the Vita side of Adrenaline stands in for; both are done there instead,
+ * asked for the way the decoder itself is (see me_mpeg4.h).
  */
+
+#include <stddef.h>
 
 #include <pspsdk.h>
 #include <pspkernel.h>
@@ -74,22 +82,42 @@
 #include <systemctrl.h>
 
 #include <adrenaline_log.h>
+#include <me_mpeg4.h>
 
 #include "modulepatches.h"
 
 #define MPEGBASE_LIBRARY    "sceMpegbase"
 #define DMACPLUS_MODULE     "sceLowIO_Driver"
 #define DMACPLUS_LIBRARY    "sceDmacplus_driver"
+#define KERMIT_MEM_LIBRARY  "sceKermitMemory_driver"
+
+#define ME_WRAPPER_MODULE   "sceMeCodecWrapper"
+#define ME_CORE_LIBRARY     "sceMeCore_driver"
 
 #define NID_YCRCB_COPY      0x7AC0321A
+#define NID_YCRCB_COPY_VME  0xBE45C284
+#define NID_CSC_VME         0xCE8EB837
+#define NID_CSC_INIT        0x492B5E4B
+#define NID_CSC_SET_MATRIX  0xAC9E717E
+#define NID_CSC_SET_FORMAT  0x0530BE4E
 #define NID_CSC_SET_RANGE   0xF652F09D
 #define NID_CSC_START       0xD126494B
+#define NID_ME_CALL         0xFA398D71
+#define NID_KERMIT_PULL     0x90B662D0
+
+#define ERROR_FAILED        0x80000001
+#define ERROR_PRIVILEGE     0x80000023
+#define ERROR_TOO_LARGE     0x80000104
+#define ERROR_PITCH         0x800001FE
 
 #define COPY_TOP_FIELD      1
 #define COPY_BOTTOM_FIELD   2
 
 /* Frame copies remembered, a power of two */
 #define COPY_HISTORY        8
+
+/* What makes an address of user memory the uncached one */
+#define UNCACHED            0x40000000
 
 /* ME eDRAM, where the host leaves the frame, and what marks an offset into it */
 #define EDRAM_SIZE          0x200000
@@ -138,13 +166,46 @@ typedef struct {
 	u32 dst;
 } Strip;
 
+/*
+ * An MPEG-4 picture in an MpegYuv: three planes, each in a top and a bottom
+ * half.  The copy has the size of the picture in pixels where the conversion
+ * has it in macroblocks, and the two planes after these six are not there.
+ */
+enum {
+	VME_LUMA_TOP,
+	VME_LUMA_BOTTOM,
+	VME_CB_TOP,
+	VME_CR_TOP,
+	VME_CB_BOTTOM,
+	VME_CR_BOTTOM,
+};
+
+#define VME_YUV_SIZE        offsetof(MpegYuv, plane[VME_CR_BOTTOM + 1])
+
+/* The largest copy sceMpegBaseYCrCbCopyVme makes, in 16 byte blocks of a half's luma */
+#define VME_COPY_BLOCKS     0xBFF4
+
 typedef int (*YCrCbCopyFn)(MpegYuv *dst, MpegYuv *src, int flags);
 typedef int (*CscSetRangeFn)(u32 x, u32 y, u32 width, u32 height);
 typedef int (*CscStartFn)(u32 dst, u32 dst_odd, const MpegYuv *src);
+typedef int (*CscInitFn)(int pitch);
+typedef int (*CscSetMatrixFn)(int pitch, const void *matrix);
+typedef int (*CscSetFormatFn)(int format);
+typedef int (*MeCallFn)(u32 cmd, ...);
+typedef int (*KermitPullFn)(void *addr, u32 size);
 
-static YCrCbCopyFn   g_ycrcb_copy;
-static CscSetRangeFn g_csc_set_range;
-static CscStartFn    g_csc_start;
+static YCrCbCopyFn    g_ycrcb_copy;
+static CscSetRangeFn  g_csc_set_range;
+static CscStartFn     g_csc_start;
+static CscInitFn      g_csc_init;
+static CscSetMatrixFn g_csc_set_matrix;
+static CscSetFormatFn g_csc_set_format;
+static MeCallFn       g_me_call;
+static KermitPullFn   g_kermit_pull;
+
+/* What sceMpegbase converts to when a conversion does not say: kept as it keeps it */
+static u32 g_csc_pitch;
+static u32 g_csc_format;
 
 static FrameCopy g_copies[COPY_HISTORY];
 static u32       g_copy_next;
@@ -466,6 +527,262 @@ static int CscStartPatched(u32 dst, u32 dst_odd, const MpegYuv *src)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// MPEG-4 pictures
+////////////////////////////////////////////////////////////////////////////////
+
+static int sceMpegBaseCscInitPatched(int pitch)
+{
+	int res = g_csc_init(pitch);
+
+	if (res == 0) {
+		g_csc_pitch  = pitch;
+		g_csc_format = MPEG4_PIXEL_8888;
+	}
+
+	return res;
+}
+
+static int sceMpegBaseCscSetMatrixPatched(int pitch, const void *matrix)
+{
+	int res = g_csc_set_matrix(pitch, matrix);
+
+	if (res == 0) {
+		g_csc_pitch  = pitch;
+		g_csc_format = MPEG4_PIXEL_8888;
+	}
+
+	return res;
+}
+
+static int sceMpegBaseCscSetFormatPatched(int format)
+{
+	g_csc_format = format & 3;
+
+	return g_csc_set_format(format);
+}
+
+/*
+ * The host cannot reach all of the PSP's memory: of video memory and of the
+ * scratchpad it has a mirror in main memory instead, which is what it reads
+ * and writes when given an address of theirs.  The ePSP's drivers copy to the
+ * mirror before the host reads and from it after the host wrote, as its DMAC+
+ * driver does with a picture the host converted to a texture.
+ *
+ * Fill the video memory or scratchpad at addr with what the host wrote there.
+ * Other memory is the host's as it is, and left alone.
+ *
+ * The mirror is kernel memory and the copy from it is sceDmacMemcpy's, which
+ * refuses kernel memory to a caller from user mode without saying so here:
+ * hence the k1.
+ */
+static void PullFromHost(u32 addr, u32 size)
+{
+	int k1 = pspSdkSetK1(0);
+
+	g_kermit_pull((void *)addr, size);
+
+	pspSdkSetK1(k1);
+}
+
+/* Have the Vita side do something with a picture.  args is in kernel memory. */
+static int Mpeg4Picture(u32 operation, void *args, u32 size)
+{
+	sceKernelDcacheWritebackInvalidateRange(args, size);
+
+	int k1  = pspSdkSetK1(0);
+	int res = g_me_call(ME_MPEG4_PICTURE, operation, (u32)args);
+
+	pspSdkSetK1(k1);
+
+	return (res == 0) ? 0 : ERROR_FAILED;
+}
+
+static Mpeg4Planes VmePlanes(const MpegYuv *yuv, int half)
+{
+	Mpeg4Planes planes;
+
+	if (half == MPEG4_HALF_TOP) {
+		planes.luma = yuv->plane[VME_LUMA_TOP];
+		planes.cb   = yuv->plane[VME_CB_TOP];
+		planes.cr   = yuv->plane[VME_CR_TOP];
+	} else {
+		planes.luma = yuv->plane[VME_LUMA_BOTTOM];
+		planes.cb   = yuv->plane[VME_CB_BOTTOM];
+		planes.cr   = yuv->plane[VME_CR_BOTTOM];
+	}
+
+	return planes;
+}
+
+/* The caller may access a half's planes, of these sizes. */
+static int IsCallerPlanes(const Mpeg4Planes *planes, u32 luma_size, u32 chroma_size)
+{
+	return IsCallerRange((void *)planes->luma, luma_size) &&
+	       IsCallerRange((void *)planes->cb,   chroma_size) &&
+	       IsCallerRange((void *)planes->cr,   chroma_size);
+}
+
+/*
+ * Copy the halves of a picture that flags name.  The rows of a picture are
+ * as long as the decoder made them, which is longer than the picture is
+ * wide: the width given here is the picture's.
+ */
+static int sceMpegBaseYCrCbCopyVmePatched(MpegYuv *dst, MpegYuv *src, int flags)
+{
+	if (!IsCallerRange(dst, VME_YUV_SIZE) || !IsCallerRange(src, VME_YUV_SIZE)) {
+		return ERROR_PRIVILEGE;
+	}
+
+	u32 rows   = src->mb_height,
+	    pitch  = Mpeg4LumaPitch(src->mb_width),
+	    blocks = (pitch * rows) >> 5;
+
+	if (blocks > VME_COPY_BLOCKS) {
+		return ERROR_TOO_LARGE;
+	}
+
+	Mpeg4Copy copy;
+
+	copy.halves      = flags & ((1 << MPEG4_HALVES) - 1);
+	copy.luma_size   = blocks << 4;
+	copy.chroma_size = ((pitch * rows) >> 7) << 4;
+
+	for (int half = 0; half < MPEG4_HALVES; half++) {
+		copy.dst[half] = VmePlanes(dst, half);
+		copy.src[half] = VmePlanes(src, half);
+
+		if (!(copy.halves & (1 << half))) {
+			continue;
+		}
+
+		if (!IsCallerPlanes(&copy.dst[half], copy.luma_size, copy.chroma_size) ||
+		    !IsCallerPlanes(&copy.src[half], copy.luma_size, copy.chroma_size)) {
+			return ERROR_PRIVILEGE;
+		}
+	}
+
+#ifdef DEBUG
+	static int traced;
+
+	if (traced++ < 4) {
+		MPEGBASE_TRACE("vme copy flags %d, %lux%lu: luma 0x%08lX -> 0x%08lX, 0x%lX bytes\n", flags,
+		               src->mb_width, rows, copy.src[0].luma, copy.dst[0].luma, copy.luma_size);
+	}
+#endif
+
+	if (copy.halves == 0) {
+		return 0;
+	}
+
+	return Mpeg4Picture(MPEG4_PICTURE_COPY, &copy, sizeof(copy));
+}
+
+/* Convert a picture, its top half to rgb_top and its bottom half to rgb_bottom. */
+static int sceMpegBaseCscVmePatched(u32 rgb_top, u32 rgb_bottom, int pitch, const MpegYuv *src)
+{
+	if (!IsCallerRange(src, VME_YUV_SIZE)) {
+		return ERROR_PRIVILEGE;
+	}
+
+	Mpeg4Convert convert;
+
+	convert.dst[MPEG4_HALF_TOP]    = rgb_top;
+	convert.dst[MPEG4_HALF_BOTTOM] = rgb_bottom;
+	convert.dst_pitch              = (pitch != 0) ? (u32)pitch : g_csc_pitch;
+	convert.pixel_format           = g_csc_format;
+	convert.mb_width               = src->mb_width;
+	convert.mb_height              = src->mb_height;
+
+	if (convert.dst_pitch < convert.mb_width * MB_SIZE) {
+		return ERROR_PITCH;
+	}
+
+	/* Of a half: a macroblock has 8 rows in each */
+	u32 luma_size   = convert.mb_width * convert.mb_height * MB_SIZE * (MB_SIZE / 2),
+	    chroma_size = luma_size / 4,
+	    pixel_size  = (convert.pixel_format == MPEG4_PIXEL_8888) ? 4 : 2,
+	    rgb_size    = convert.dst_pitch * convert.mb_height * (MB_SIZE / 2) * pixel_size;
+
+	for (int half = 0; half < MPEG4_HALVES; half++) {
+		convert.src[half] = VmePlanes(src, half);
+
+		if (!IsCallerPlanes(&convert.src[half], luma_size, chroma_size)) {
+			return ERROR_PRIVILEGE;
+		}
+	}
+
+	if (!IsCallerRange((void *)rgb_top, rgb_size) || (rgb_bottom != 0 && !IsCallerRange((void *)rgb_bottom, rgb_size)) ||
+	    (rgb_bottom == 0 && !IsCallerRange((void *)rgb_top, 2 * rgb_size))) {
+		return ERROR_PRIVILEGE;
+	}
+
+#ifdef DEBUG
+	static int traced;
+
+	if (traced++ < 4) {
+		MPEGBASE_TRACE("vme csc %lux%lu mb, luma 0x%08lX 0x%08lX -> 0x%08lX 0x%08lX, pitch %lu, format %lu\n",
+		               convert.mb_width, convert.mb_height, convert.src[0].luma, convert.src[1].luma,
+		               rgb_top, rgb_bottom, convert.dst_pitch, convert.pixel_format);
+	}
+#endif
+
+	int res = Mpeg4Picture(MPEG4_PICTURE_CONVERT, &convert, sizeof(convert));
+
+	if (res != 0) {
+		return res;
+	}
+
+	u32 bottom = (rgb_bottom != 0) ? rgb_bottom : rgb_top + rgb_size;
+
+	if (bottom == rgb_top + rgb_size) {
+		PullFromHost(rgb_top, 2 * rgb_size);
+	} else {
+		PullFromHost(rgb_top, rgb_size);
+		PullFromHost(bottom,  rgb_size);
+	}
+
+#ifdef DEBUG
+	/* What the GE finds in the middle of each half, to hold against what the host says it wrote there */
+	static u32 conversions;
+
+	u32 conversion = conversions++,
+	    middle     = rgb_size / 2 + (convert.mb_width * MB_SIZE / 2) * pixel_size;
+
+	if (pixel_size == 4 && conversion >= 16 && (conversion & (conversion - 1)) == 0) {
+		MPEGBASE_TRACE("vme csc %lu: pixels 0x%08lX and 0x%08lX in the texture\n", conversion,
+		               *(u32 *)((rgb_top | UNCACHED) + middle), *(u32 *)((bottom | UNCACHED) + middle));
+	}
+#endif
+
+	return 0;
+}
+
+static void PatchMpeg4Pictures(SceModule *mod)
+{
+	YCrCbCopyFn copy    = (YCrCbCopyFn)sctrlHENFindFunctionInMod(mod, MPEGBASE_LIBRARY, NID_YCRCB_COPY_VME);
+	void       *convert = (void *)sctrlHENFindFunctionInMod(mod, MPEGBASE_LIBRARY, NID_CSC_VME);
+
+	g_csc_init       = (CscInitFn)sctrlHENFindFunctionInMod(mod, MPEGBASE_LIBRARY, NID_CSC_INIT);
+	g_csc_set_matrix = (CscSetMatrixFn)sctrlHENFindFunctionInMod(mod, MPEGBASE_LIBRARY, NID_CSC_SET_MATRIX);
+	g_csc_set_format = (CscSetFormatFn)sctrlHENFindFunctionInMod(mod, MPEGBASE_LIBRARY, NID_CSC_SET_FORMAT);
+	g_me_call        = (MeCallFn)sctrlHENFindFunction(ME_WRAPPER_MODULE, ME_CORE_LIBRARY, NID_ME_CALL);
+	g_kermit_pull    = (KermitPullFn)sctrlHENFindFunction(DMACPLUS_MODULE, KERMIT_MEM_LIBRARY, NID_KERMIT_PULL);
+
+	if (copy == NULL || convert == NULL || g_csc_init == NULL || g_csc_set_matrix == NULL ||
+	    g_csc_set_format == NULL || g_me_call == NULL || g_kermit_pull == NULL) {
+		logmsg("[ERROR]: %s: exports not found\n", __func__);
+		return;
+	}
+
+	sctrlHENPatchSyscall(g_csc_init,       sceMpegBaseCscInitPatched);
+	sctrlHENPatchSyscall(g_csc_set_matrix, sceMpegBaseCscSetMatrixPatched);
+	sctrlHENPatchSyscall(g_csc_set_format, sceMpegBaseCscSetFormatPatched);
+
+	sctrlHENPatchSyscall(copy,    sceMpegBaseYCrCbCopyVmePatched);
+	sctrlHENPatchSyscall(convert, sceMpegBaseCscVmePatched);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Install
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -485,6 +802,8 @@ void PatchMpegbase(SceModule *mod)
 
 	sctrlHookImportByNID(mod, DMACPLUS_LIBRARY, NID_CSC_SET_RANGE, CscSetRangePatched);
 	sctrlHookImportByNID(mod, DMACPLUS_LIBRARY, NID_CSC_START,     CscStartPatched);
+
+	PatchMpeg4Pictures(mod);
 
 	sctrlFlushCache();
 

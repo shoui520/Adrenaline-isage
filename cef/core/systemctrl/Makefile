@@ -12,6 +12,7 @@ OBJS =  src/main.o \
 	src/malloc.o \
 	src/me_video_patch.o \
 	src/mpegbase_patch.o \
+	src/msvideo_patch.o \
 	src/vaudio_patch.o \
 	src/mpeg_trace.o \
 	src/plugin.o \
