@@ -30,6 +30,7 @@
 #include <cfwmacros.h>
 #include <systemctrl.h>
 #include <systemctrl_se.h>
+#include <vshctrl.h>
 
 #include <systemctrl_adrenaline.h>
 #include <adrenaline_log.h>
@@ -90,6 +91,41 @@ static const char* fix_path_on_ef(const char *file) {
 	} else {
 		return file;
 	}
+}
+
+/* Start the loaded VSH menu module.  Negative when the menu did not come up. */
+static int StartVshMenu(SceUID modid) {
+	if (modid < 0) {
+		return modid;
+	}
+
+	int status = 0;
+	int res    = sceKernelStartModule(modid, 0, NULL, &status, NULL);
+
+	if (res < 0) {
+		return res;
+	}
+
+	return (status < 0) ? status : 0;
+}
+
+/*
+ * The VSH menu could not be loaded or started.  XMBControl's key handler,
+ * which the menu replaces once it runs, would keep every button from the XMB:
+ * drop it and leave the menu mode again.
+ */
+static void CloseFailedVshMenu(SceUID modid) {
+	logmsg("[ERROR]: %s: VSH menu did not start (0x%08X)\n", __func__, modid);
+
+	if (modid >= 0) {
+		sceKernelStopModule(modid, 0, NULL, NULL, NULL);
+		sceKernelUnloadModule(modid);
+	}
+
+	vctrlVSHExitVSHMenu(NULL, NULL, 0);
+
+	g_satelite_mod_id = -1;
+	g_vshmenu_running = 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -170,10 +206,10 @@ int sceCtrlReadBufferPositivePatched(SceCtrlData *pad_data, int count) {
 		}
 
 
-		if (modid >= 0) {
+		if (StartVshMenu(modid) < 0) {
+			CloseFailedVshMenu(modid);
+		} else {
 			g_satelite_mod_id = modid;
-			// sceKernelDelayThread(4000);
-			sceKernelStartModule(modid, 0, NULL, NULL, NULL);
 			pad_data->Buttons &= ~PSP_CTRL_SELECT;
 		}
 	}
@@ -247,6 +283,12 @@ int LoadExecVSHCommonPatched(int apitype, const char *file, SceKernelLoadExecVSH
 	int k1 = pspSdkSetK1(0);
 
 	VshCtrlSetUmdFile("");
+
+	// A UMD Video mounted in the XMB does not follow into the launched title
+	if (sctrlSEGetBootConfFileIndex() == MODE_VSHUMD) {
+		sctrlSESetDiscType(PSP_UMD_TYPE_GAME);
+		sctrlSESetBootConfFileIndex(MODE_UMD);
+	}
 
 	int is_ef_path = strcmp(GetPathDrive(file), "ef0:") == 0;
 

@@ -49,6 +49,10 @@ void lowerString(char* orig, char* ret, int strSize);
 
 int LoadExecForKernel_AA2029EC();
 
+/* Remember the UMD Video ISO mounted in the XMB (MODE_VSHUMD) */
+void SaveVshUmdFile(void);
+void RestoreVshUmdFile(void);
+
 int sceChkregCheckRegion();
 int sceChkregGetPsCode(u8 *pscode);
 

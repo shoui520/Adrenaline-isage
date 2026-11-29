@@ -5,9 +5,15 @@ TARGET = systemctrl
 OBJS =  src/main.o \
 	src/pgd.o \
 	src/conf.o \
+	src/crash_report.o \
+	src/crash_stub.o \
 	src/nodrm.o \
 	src/utils.o \
 	src/malloc.o \
+	src/me_video_patch.o \
+	src/mpegbase_patch.o \
+	src/vaudio_patch.o \
+	src/mpeg_trace.o \
 	src/plugin.o \
 	src/kubridge.o \
 	src/gameinfo.o \

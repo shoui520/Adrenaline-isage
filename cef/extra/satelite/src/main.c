@@ -20,6 +20,7 @@
 #include <psppower.h>
 #include <pspdisplay.h>
 #include <pspthreadman.h>
+#include <pspiofilemgr.h>
 
 #include <systemctrl.h>
 #include <systemctrl_se.h>
@@ -72,10 +73,113 @@ static void switchAdvGameMenuP1();
 static void switchAdvGameMenuP2();
 static void Exit();
 
+////////////////////////////////////////////////////////////////////////////////
+// UMD Video ISOs
+////////////////////////////////////////////////////////////////////////////////
+
+#define UMD_VIDEO_DIR       "ms0:/ISO/VIDEO"
+#define UMD_VIDEO_MAX       32
+#define UMD_VIDEO_NAME_LEN  24
+
+/*
+ * Options of the UMD VIDEO entry.  The first ones change nothing or unmount,
+ * the rest are the ISOs in UMD_VIDEO_DIR.
+ */
+static char  g_umd_video_names[UMD_VIDEO_MAX][UMD_VIDEO_NAME_LEN + 1];
+static char  g_umd_video_paths[UMD_VIDEO_MAX][256];
+static char *g_umd_video_options[UMD_VIDEO_MAX + 2];
+static int   g_umd_video_first_iso;
+static u8    g_umd_video_sel;
+
+static int IsIsoFile(const char *name) {
+	int len = strlen(name);
+
+	if (len < 5 || name[len - 4] != '.') {
+		return 0;
+	}
+
+	char ext[4];
+
+	for (int i = 0; i < 3; i++) {
+		char c = name[len - 3 + i];
+		ext[i] = (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
+	}
+	ext[3] = '\0';
+
+	return (strcmp(ext, "iso") == 0 || strcmp(ext, "cso") == 0 || strcmp(ext, "zso") == 0);
+}
+
+static int ScanUmdVideos(void) {
+	int n = 0;
+
+	if (sctrlSEGetBootConfFileIndex() == MODE_VSHUMD) {
+		g_umd_video_options[n++] = "Mounted";
+		g_umd_video_options[n++] = "Unmount";
+	} else {
+		g_umd_video_options[n++] = "None";
+	}
+
+	g_umd_video_first_iso = n;
+	g_umd_video_sel       = 0;
+
+	SceUID dfd = sceIoDopen(UMD_VIDEO_DIR);
+
+	if (dfd < 0) {
+		return n;
+	}
+
+	SceIoDirent dir;
+	int         count = 0;
+
+	memset(&dir, 0, sizeof(dir));
+
+	while (count < UMD_VIDEO_MAX && sceIoDread(dfd, &dir) > 0) {
+		if (FIO_S_ISREG(dir.d_stat.st_mode) && IsIsoFile(dir.d_name)) {
+			char *path = g_umd_video_paths[count];
+
+			strcpy(path, UMD_VIDEO_DIR "/");
+			strncpy(path + strlen(path), dir.d_name, 255 - strlen(path));
+			path[255] = '\0';
+
+			strncpy(g_umd_video_names[count], dir.d_name, UMD_VIDEO_NAME_LEN);
+			g_umd_video_names[count][UMD_VIDEO_NAME_LEN] = '\0';
+
+			g_umd_video_options[n++] = g_umd_video_names[count];
+			count++;
+		}
+
+		memset(&dir, 0, sizeof(dir));
+	}
+
+	sceIoDclose(dfd);
+
+	return n;
+}
+
+/* NULL: leave the disc as it is.  "": unmount.  Otherwise the ISO to mount. */
+static char *SelectedUmdVideo(void) {
+	if (g_umd_video_sel == 0) {
+		return NULL;
+	}
+
+	if (g_umd_video_sel < g_umd_video_first_iso) {
+		return "";
+	}
+
+	return g_umd_video_paths[g_umd_video_sel - g_umd_video_first_iso];
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Menus
+////////////////////////////////////////////////////////////////////////////////
+
+#define UMD_VIDEO_ENTRY 3
+
 static Entry g_main_menu_entries[] = {
 	{ "CPU CLOCK XMB", NULL, g_cpuspeeds, NELEMS(g_cpuspeeds), &g_cfw_config.vsh_cpu_speed, 0 },
 	{ "CPU CLOCK GAME", NULL, g_cpuspeeds, NELEMS(g_cpuspeeds), &g_cfw_config.app_cpu_speed, 0 },
 	{ "UMD ISO MODE", NULL, g_umdmodes, NELEMS(g_umdmodes), &g_cfw_config.umd_mode, 0 },
+	{ "UMD VIDEO", NULL, g_umd_video_options, 1, &g_umd_video_sel, 0 },
 	{ "", NULL, NULL, 0, NULL, 0 },
 	{ "ADVANCED GAME OPTIONS", switchAdvGameMenuP1, NULL, 0, NULL, 1 },
 	{ "SUSPEND DEVICE", SuspendDevice, NULL, 0, NULL, 1 },
@@ -419,7 +523,7 @@ int VshMenu_Thread(SceSize _args, void *_argp) {
 	logmsg("[INFO]: %s: GOT HERE\n", __func__);
 
 	sctrlSESetConfig((SEConfig*)&g_cfw_config);
-	vctrlVSHExitVSHMenu((SEConfig*)&g_cfw_config, NULL, 0);
+	vctrlVSHExitVSHMenu((SEConfig*)&g_cfw_config, SelectedUmdVideo(), 0);
 
 	return sceKernelExitDeleteThread(0);
 }
@@ -434,19 +538,26 @@ int module_start() {
 
 	g_header_state.scroll = 1;
     g_header_state.sk = 150;
+
+	g_main_menu_entries[UMD_VIDEO_ENTRY].size_options = ScanUmdVideos();
+
     g_window_w = calcWindowWidth();
     g_window_h = calcWindowHeight();
 
 	strcpy(g_current_header_text, MAIN_HEADER);
 
 	g_vshmenu_thid = sceKernelCreateThread("VshMenu_Thread", VshMenu_Thread, 0x10, 0x1000, PSP_THREAD_ATTR_USER|PSP_THREAD_ATTR_VFPU, NULL);
-	if (g_vshmenu_thid >= 0) {
-		int res = sceKernelStartThread(g_vshmenu_thid, 0, NULL);
+	if (g_vshmenu_thid < 0) {
+		logmsg("[ERROR]: %s: Failed to create VSH menu thread\n", __func__);
+		return -1;
+	}
 
-		if (res < 0) {
-			logmsg("[ERROR]: %s: Failed to create VSH menu thread\n", __func__);
-			return -1;
-		}
+	int res = sceKernelStartThread(g_vshmenu_thid, 0, NULL);
+	if (res < 0) {
+		logmsg("[ERROR]: %s: Failed to start VSH menu thread\n", __func__);
+		sceKernelDeleteThread(g_vshmenu_thid);
+		g_vshmenu_thid = -1;
+		return -1;
 	}
 
 	return 0;

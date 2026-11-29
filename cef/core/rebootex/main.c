@@ -38,6 +38,10 @@ int pspemuLfatOpenEPI(BootFile* file) {
 				file->name = "/kd/pspbtmnf.bin";
 				break;
 
+			case MODE_VSHUMD:
+				file->name = "/kd/pspbtvnf.bin";
+				break;
+
 			case MODE_RECOVERY:
 				file->name = "/kd/pspbtrnf.bin";
                 g_rebootex_config->bootfileindex = MODE_UMD;

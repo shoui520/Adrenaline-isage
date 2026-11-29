@@ -254,6 +254,10 @@ static int OnModuleStart(SceModule *mod) {
 	char *modname = mod->modname;
 	u32 text_addr = mod->text_addr;
 
+#ifdef DEBUG
+	MpegTraceOnModuleStart(mod);
+#endif
+
 	// Load SE config from file
 	if (load_file_config) {
 		int res = sctrlSEGetConfig((SEConfig*)&g_cfw_config);
@@ -372,6 +376,16 @@ static int OnModuleStart(SceModule *mod) {
 	} else if (strcmp(modname, "sceMediaSync") == 0) {
 		PatchMediaSync(mod);
 
+	} else if (strcmp(modname, "sceAvcodec_wrapper") == 0) {
+		PatchMeVideoImports(mod);
+		PatchMpegbase(mod);
+
+	} else if (strcmp(modname, "sceVideocodec_Driver") == 0) {
+		PatchMeVideoImports(mod);
+
+	} else if (strcmp(modname, "sceVaudio_driver") == 0) {
+		PatchVaudio(mod);
+
 	} else if (strcmp(modname, "sceNpSignupPlugin_Module") == 0) {
 		// ImageVersion = 0x10000000
 		MAKE_INSTRUCTION(text_addr + 0x38CBC, 0x3C041000);
@@ -389,6 +403,10 @@ static int OnModuleStart(SceModule *mod) {
 	} else if (strcmp(modname, "sceKernelLibrary") == 0) { // last kernel module to load before user/game
 		ready_gamepatch_mod = 1;
 		PatchGameByTitleId();
+
+#ifdef DEBUG
+		CrashReportInstall();
+#endif
 
 	} else if (strcmp(modname, "sceMp3_Library") == 0 || (strcmp(modname, "sceVshOSK_Module") == 0 && g_cfw_config.use_sony_psposk)) {
 		// Unlock mp3 variable bitrate and qwerty osk on old games/homebrew
@@ -437,6 +455,10 @@ int module_start(SceSize args, void *argp) {
 	UnprotectExtraMemory();
 
 	memcpy(&g_rebootex_config, (void *)REBOOTEX_CONFIG, sizeof(RebootexConfigEPI));
+
+	if (g_rebootex_config.bootfileindex == MODE_VSHUMD) {
+		SaveVshUmdFile();
+	}
 
 	// Only start the redirection it configured
 	if (g_cfw_config.tty_redirection && !g_is_tty_redir_init) {

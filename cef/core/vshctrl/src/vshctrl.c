@@ -27,6 +27,9 @@
 
 #include <vshctrl.h>
 #include <systemctrl.h>
+#include <systemctrl_se.h>
+
+#include <adrenaline_log.h>
 
 #include "isofs_driver/isofs_driver.h"
 
@@ -48,13 +51,61 @@ int vctrlVSHRegisterVshMenu(int (* ctrl)(SceCtrlData *, int)) {
 	return 0;
 }
 
+#define UMD_TYPE_PLAYABLE_IN_VSH (PSP_UMD_TYPE_VIDEO | PSP_UMD_TYPE_AUDIO)
+
+/*
+ * Mount a UMD Video (or UMD Audio) ISO in the XMB, or unmount it when the
+ * path is empty.  VSH restarts in MODE_VSHUMD: inferno replaces mediaman in
+ * VSH and presents the ISO as the inserted disc.
+ */
+static int SetVshUmdVideo(const char *path, int disctype) {
+	int mounted = (sctrlSEGetBootConfFileIndex() == MODE_VSHUMD);
+
+	if (path[0] == '\0') {
+		if (!mounted) {
+			return 0;
+		}
+
+		sctrlSESetUmdFile("");
+		sctrlSESetDiscType(PSP_UMD_TYPE_GAME);
+		sctrlSESetBootConfFileIndex(MODE_UMD);
+
+		return sctrlKernelExitVSH(NULL);
+	}
+
+	if (mounted && strcmp(path, sctrlSEGetUmdFile()) == 0) {
+		return 0;
+	}
+
+	if (disctype <= 0) {
+		disctype = vshDetectDiscType(path);
+	}
+
+	if (disctype < 0 || (disctype & UMD_TYPE_PLAYABLE_IN_VSH) == 0) {
+		logmsg("[ERROR]: %s: %s is not a UMD Video/Audio ISO (0x%08X)\n", __func__, path, disctype);
+		return SCE_EINVAL;
+	}
+
+	logmsg2("[INFO]: %s: mounting %s as disc type 0x%02X\n", __func__, path, disctype & UMD_TYPE_PLAYABLE_IN_VSH);
+
+	sctrlSESetUmdFile(path);
+	sctrlSESetDiscType(disctype & UMD_TYPE_PLAYABLE_IN_VSH);
+	sctrlSESetBootConfFileIndex(MODE_VSHUMD);
+
+	return sctrlKernelExitVSH(NULL);
+}
+
 int vctrlVSHExitVSHMenu(SEConfig *conf, char *videoiso, int disctype) {
 	int k1 = pspSdkSetK1(0);
 	int oldspeed = g_cfw_config.vsh_cpu_speed;
 
 	g_vshmenu_ctrl = NULL;
-	memcpy(&g_cfw_config, conf, sizeof(SEConfigEPI));
-	sctrlSEApplyConfig((SEConfig*)&g_cfw_config);
+
+	// No config comes back from a menu that never opened: keep the current one
+	if (conf != NULL) {
+		memcpy(&g_cfw_config, conf, sizeof(SEConfigEPI));
+		sctrlSEApplyConfig((SEConfig*)&g_cfw_config);
+	}
 
 	if (g_set) {
 		if (g_cfw_config.vsh_cpu_speed != oldspeed) {
@@ -70,6 +121,10 @@ int vctrlVSHExitVSHMenu(SEConfig *conf, char *videoiso, int disctype) {
     int (*xmbctrlExitVshMenuMode)() = (void*)sctrlHENFindFunction("EPI-XmbControl", "XmbCtrlLib", 0x43377808);
     if (xmbctrlExitVshMenuMode != NULL) {
 		xmbctrlExitVshMenuMode();
+	}
+
+	if (videoiso != NULL) {
+		SetVshUmdVideo(videoiso, disctype);
 	}
 
 	pspSdkSetK1(k1);

@@ -49,6 +49,11 @@ _btcnf:
 	cp "core/btcnf/pspbtcnf_recovery/pspbtcnf.bin" "../user/flash0/kd/pspbtrnf.bin"
 	make -C core/btcnf/pspbtcnf_recovery clean
 
+	make -C core/btcnf/pspbtcnf_vshumd clean
+	make -C core/btcnf/pspbtcnf_vshumd
+	cp "core/btcnf/pspbtcnf_vshumd/pspbtcnf.bin" "../user/flash0/kd/pspbtvnf.bin"
+	make -C core/btcnf/pspbtcnf_vshumd clean
+
 _payloadex:
 ifdef USE_OLD_BOOTLOADEX
 	make -C core/payloadex_old clean

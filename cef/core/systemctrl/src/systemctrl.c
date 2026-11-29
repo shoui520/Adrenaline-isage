@@ -211,14 +211,32 @@ STMOD_HANDLER sctrlHENSetStartModuleHandler(STMOD_HANDLER handler) {
 }
 
 int (*_sceKernelExitVSH)(void*) = (void*)sceKernelExitVSHVSH;
+/*
+ * UMD Video ISO mounted in the XMB (MODE_VSHUMD).  vshctrl reuses the UMD
+ * filename while it scans the game list, so the mounted path is kept here
+ * and put back when VSH restarts.
+ */
+static char g_vsh_umd_file[256];
+
+void SaveVshUmdFile(void) {
+	strncpy(g_vsh_umd_file, g_rebootex_config.umdfilename, sizeof(g_vsh_umd_file) - 1);
+}
+
+void RestoreVshUmdFile(void) {
+	memset(g_rebootex_config.umdfilename, 0, sizeof(g_rebootex_config.umdfilename));
+	strncpy(g_rebootex_config.umdfilename, g_vsh_umd_file, sizeof(g_rebootex_config.umdfilename) - 1);
+}
+
 int sctrlKernelExitVSH(SceKernelLoadExecVSHParam *param) {
 	int k1 = pspSdkSetK1(0);
 
 	// Reset rebootex stuff that is per title basis before exiting an app.
 	memset(g_rebootex_config.title_id, 0, 10);
 
-	// Set boot mode to normal on not recovery
-	if (g_rebootex_config.bootfileindex != MODE_RECOVERY) {
+	// Set boot mode to normal, unless going to recovery or keeping a mounted UMD Video
+	if (g_rebootex_config.bootfileindex == MODE_VSHUMD) {
+		RestoreVshUmdFile();
+	} else if (g_rebootex_config.bootfileindex != MODE_RECOVERY) {
 		sctrlSESetBootConfFileIndex(MODE_UMD);
 	}
 
@@ -481,6 +499,11 @@ int sctrlSEGetBootConfBootFileIndex() {
 
 void sctrlSESetBootConfFileIndex(int index) {
 	g_rebootex_config.bootfileindex = index;
+
+	// Mounting a UMD Video: the UMD file was just set for it
+	if (index == MODE_VSHUMD) {
+		SaveVshUmdFile();
+	}
 }
 
 unsigned int sctrlSEGetBootConfFileIndex() {

@@ -127,8 +127,14 @@ int VshMenu_Thread(SceSize _args, void *_argp) {
 
 int module_start() {
 	g_vshmenu_thid = sceKernelCreateThread("VshMenu_Thread", VshMenu_Thread, 0x10, 0x1000, 0, NULL);
-	if (g_vshmenu_thid >= 0) {
-		sceKernelStartThread(g_vshmenu_thid, 0, NULL);
+	if (g_vshmenu_thid < 0) {
+		return -1;
+	}
+
+	if (sceKernelStartThread(g_vshmenu_thid, 0, NULL) < 0) {
+		sceKernelDeleteThread(g_vshmenu_thid);
+		g_vshmenu_thid = -1;
+		return -1;
 	}
 
 	return 0;

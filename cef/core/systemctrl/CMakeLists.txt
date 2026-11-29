@@ -2,6 +2,8 @@ add_cef_prx(systemctrl
   SRC_FILES
     src/main.c
     src/conf.c
+    src/crash_report.c
+    src/crash_stub.S
     src/executable_patch.c
     src/game_patch.c
     src/gameinfo.c
@@ -10,6 +12,9 @@ add_cef_prx(systemctrl
     src/kubridge.c
     src/libraries_patch.c
     src/malloc.c
+    src/me_video_patch.c
+    src/mpegbase_patch.c
+    src/mpeg_trace.c
     src/nodrm.c
     src/pgd.c
     src/plugin.c
@@ -19,6 +24,7 @@ add_cef_prx(systemctrl
     src/sysmodpatches.c
     src/systemctrl.c
     src/utils.c
+    src/vaudio_patch.c
     ../../bits/ttystdio.c
     rebootex.h
   COMPILE_OPS

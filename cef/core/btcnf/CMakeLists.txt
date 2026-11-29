@@ -8,6 +8,7 @@ set(BTCNFS
   pspbtjnf:pspbtcnf_normal
   pspbtmnf:pspbtcnf_np9660
   pspbtrnf:pspbtcnf_recovery
+  pspbtvnf:pspbtcnf_vshumd
 )
 
 foreach(BTCNF IN LISTS BTCNFS)

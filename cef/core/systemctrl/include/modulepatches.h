@@ -47,6 +47,15 @@ void PatchIoFileMgr();
 void PatchInterruptMgr();
 void PatchLoadExec(SceModule* mod);
 void PatchMediaSync(SceModule* mod);
+void PatchMeVideoImports(SceModule* mod);
+void PatchMpegbase(SceModule* mod);
+void PatchVaudio(SceModule* mod);
+
+#ifdef DEBUG
+void MpegTraceOnModuleStart(SceModule *mod);
+void MpegTraceDump(void);
+void CrashReportInstall(void);
+#endif
 void PatchController(SceModule* mod);
 
 ////////////////////////////////////////////////////////////////////////////////

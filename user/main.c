@@ -44,6 +44,8 @@
 #include "lodepng/lodepng.h"
 
 #include "main.h"
+#include "avcdec.h"
+#include "pspemu_trace.h"
 #include "pops.h"
 #include "titleinfo.h"
 #include "flashfs.h"
@@ -836,6 +838,12 @@ int module_start(SceSize args, void *argp) {
 	// SceDisplayUser
 	hooks[n_hooks++] = taiHookFunctionImport(&sceDisplaySetFrameBufForCompatRef, "ScePspemu", 0x4FAACD11, 0x8C36B628, sceDisplaySetFrameBufForCompatPatched);
 
+	// SceVideodecUser
+	AvcdecPatchInit();
+
+	// What led up to a fatal error
+	PspemuTraceInit(tai_info.modid, module_nid, text_addr, text_size);
+
 	// ScePspemu
 	if (module_nid == 0x2714F07D) { // 3.60 retail
 		hooks[n_hooks++] = taiHookFunctionOffset(&ScePspemuInitTitleSpecificInfoRef, tai_info.modid, 0, 0x20374, 0x1, ScePspemuInitTitleSpecificInfoPatched);
@@ -1318,6 +1326,9 @@ int module_stop(SceSize args, void *argp) {
 	taiHookRelease(hooks[--n_hooks], ScePspemuGetTitleidRef);
 	taiHookRelease(hooks[--n_hooks], ScePspemuGetStartupPngRef);
 	taiHookRelease(hooks[--n_hooks], ScePspemuInitTitleSpecificInfoRef);
+
+	PspemuTraceTerm();
+	AvcdecPatchTerm();
 
 	taiHookRelease(hooks[--n_hooks], sceDisplaySetFrameBufForCompatRef);
 	taiHookRelease(hooks[--n_hooks], sceAudioOutOutputRef);

@@ -315,10 +315,15 @@ int sceSystemFileGetIndexPatched(void *sfo, void *a1, void *a2) {
 
 int RunRebootPatched(u32 *params) {
 	if ((char *)params[2] == NULL) {
-		if (g_rebootex_config.bootfileindex != MODE_RECOVERY) {
-			g_rebootex_config.bootfileindex = MODE_UMD;
+		if (g_rebootex_config.bootfileindex == MODE_VSHUMD) {
+			// Back to the XMB with a UMD Video mounted: keep it
+			RestoreVshUmdFile();
+		} else {
+			if (g_rebootex_config.bootfileindex != MODE_RECOVERY) {
+				g_rebootex_config.bootfileindex = MODE_UMD;
+			}
+			memset(g_rebootex_config.umdfilename, 0, 256);
 		}
-		memset(g_rebootex_config.umdfilename, 0, 256);
 	}
 
 	return RunReboot(params);

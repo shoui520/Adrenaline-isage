@@ -513,13 +513,17 @@ static int _flashIoOpen(u32 *args) {
 		}
 	}
 
-	if (strcmp(file, "/kd/mpeg_vsh.prx") == 0) {
-		file = "/kd/mpeg.prx";
-	}
-
 	char ms_path[128];
 	int fs_num = BuildMsPathChangeFsNum(arg, file, ms_path);
 	int res = g_ms_funcs.IoOpen(arg, ms_path, flags, mode);
+
+	// Installs without the 6.61 mpeg_vsh.prx fall back to the game libmpeg
+	if (res < 0 && strcmp(file, "/kd/mpeg_vsh.prx") == 0) {
+		file = "/kd/mpeg.prx";
+		sprintf(ms_path, "/__ADRENALINE__/flash%d%s", fs_num, file);
+		res = g_ms_funcs.IoOpen(arg, ms_path, flags, mode);
+	}
+
 	if (res >= 0) {
 		((u32 *)arg)[18] = 1;
 	}

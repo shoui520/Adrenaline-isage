@@ -34,6 +34,20 @@ set(ADRENALINE_VPK_FILES
   ${CMAKE_BINARY_DIR}/usbdevice/usbdevice.skprx sce_module/usbdevice.skprx
 )
 
+# Files in this directory are packaged as flash0/<path>, which lands in
+# ux0:app/PSPEMUCFW/flash0 (e.g. kd/mpeg_vsh.prx from the 6.61 update)
+set(ADRENALINE_EXTRA_FLASH0 "" CACHE PATH
+  "Optional directory of extra flash0 files to include in the VPK")
+
+if(ADRENALINE_EXTRA_FLASH0)
+  file(GLOB_RECURSE EXTRA_FLASH0_FILES RELATIVE ${ADRENALINE_EXTRA_FLASH0}
+    ${ADRENALINE_EXTRA_FLASH0}/*)
+
+  foreach(file ${EXTRA_FLASH0_FILES})
+    list(APPEND ADRENALINE_VPK_FILES ${ADRENALINE_EXTRA_FLASH0}/${file} flash0/${file})
+  endforeach()
+endif()
+
 if(ADRBUBBLEBOOTER_MODULE AND BOOTCONV_MODULE)
   list(APPEND ADRENALINE_VPK_FILES
     ${ADRBUBBLEBOOTER_MODULE} sce_module/adrbubblebooter.suprx

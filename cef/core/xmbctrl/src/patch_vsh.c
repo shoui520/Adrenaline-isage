@@ -77,8 +77,10 @@ static SceVshItem *g_ef_video_item = NULL;
 static SceVshItem *g_ef_game_item = NULL;
 static SceVshItem *g_ef_savedata_item = NULL;
 
-static int g_ef_drv_id[5] = {-1};
-static int g_ef_drv_arg[5] = {-1};
+// Unset entries must not match a real action_arg: the Memory Stick video
+// item uses action_arg 0, so a 0 here would send it to ef0:
+static int g_ef_drv_id[5]  = { -1, -1, -1, -1, -1 };
+static int g_ef_drv_arg[5] = { -1, -1, -1, -1, -1 };
 int g_is_ef_drive = 0;
 
 static u32 g_last_action_arg = ms_game_action;

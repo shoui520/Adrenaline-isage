@@ -46,6 +46,7 @@ INCLUDE_EXTERN_RESOURCE(kd_pspbtlnf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_pspbtmnf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_pspbtnnf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_pspbtrnf_bin);
+INCLUDE_EXTERN_RESOURCE(kd_pspbtvnf_bin);
 INCLUDE_EXTERN_RESOURCE(kd_systemctrl_prx);
 INCLUDE_EXTERN_RESOURCE(kd_pentazemin_prx);
 INCLUDE_EXTERN_RESOURCE(kd_popcorn_prx);
@@ -76,6 +77,7 @@ static ScePspemuFlash0Package custom_package[] = {
 	FLASH0_FILE("/kd/pspbtmnf.bin",         kd_pspbtmnf_bin),
 	FLASH0_FILE("/kd/pspbtnnf.bin",         kd_pspbtnnf_bin),
 	FLASH0_FILE("/kd/pspbtrnf.bin",         kd_pspbtrnf_bin),
+	FLASH0_FILE("/kd/pspbtvnf.bin",         kd_pspbtvnf_bin),
 	FLASH0_FILE("/kd/systemctrl.prx",       kd_systemctrl_prx),
 	FLASH0_FILE("/kd/pentazemin.prx",       kd_pentazemin_prx),
 	FLASH0_FILE("/kd/popcorn.prx",          kd_popcorn_prx),
